@@ -209,6 +209,18 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
         let device: Option<String> = take(&args, "device")?;        let out = crate::commands::set_output_device(app.state::<Arc<AppState>>(), device);
         value(out)
     },
+    "session_edit" => |app, args| {
+        let command: ai_daw_engine::command::Command = take(&args, "command")?;
+        value(crate::commands::session_edit(app.state::<Arc<AppState>>(), command))
+    },
+    "session_launch" => |app, args| {
+        let items: Vec<(u64, Option<u64>)> = take(&args, "items")?;
+        value(crate::commands::session_launch(app.state::<Arc<AppState>>(), items))
+    },
+    "session_back_to_arrangement" => |app, args| {
+        let track: Option<u64> = take(&args, "track")?;
+        value(crate::commands::session_back_to_arrangement(app.state::<Arc<AppState>>(), track))
+    },
     "set_audio_buffer" => |app, args| {
         let frames: u32 = take(&args, "frames")?;
         let out = crate::commands::set_audio_buffer(app.state::<Arc<AppState>>(), frames);

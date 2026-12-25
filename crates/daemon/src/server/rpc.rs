@@ -232,6 +232,14 @@ fn default_buckets() -> usize {
     512
 }
 
+/// Arguments of `session_add_audio`, which is awaited by the HTTP handler like `import_audio`.
+#[derive(Deserialize)]
+pub struct SessionAudioArgs {
+    pub track: u64,
+    pub scene: usize,
+    pub path: String,
+}
+
 /// `import_audio` 的参数：解码是异步的，由 HTTP 处理器单独 await（见 `server::rpc_handler`）。
 #[derive(Deserialize)]
 pub struct ImportAudioArgs {
@@ -536,6 +544,7 @@ pub const COMMANDS: &[&str] = &[
     "export_score",
     "save_project",
     "import_audio",
+    "session_add_audio",
     "current_project_path",
     "session_restored",
     "list_plugins",

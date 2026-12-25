@@ -297,6 +297,20 @@ async fn rpc_handler(
             Err(err) => RpcError::Failed(err).into_response(),
         };
     }
+    if cmd == "session_add_audio" {
+        let parsed: rpc::SessionAudioArgs = match serde_json::from_value(args) {
+            Ok(value) => value,
+            Err(err) => return RpcError::BadArgs(err.to_string()).into_response(),
+        };
+        let daemon = Arc::clone(&state.daemon);
+        let rpc::SessionAudioArgs { track, scene, path } = parsed;
+        return match crate::commands::session_add_audio_impl(daemon.state(), track, scene, path)
+            .await
+        {
+            Ok(project) => axum::Json(project).into_response(),
+            Err(err) => RpcError::Failed(err).into_response(),
+        };
+    }
     // 要 await 的命令（打开工程、重扫插件、录音收尾、参数枚举…）：单独在这里 await。
     if let Some(result) = cmds::call_async(&state.app_handle(), &cmd, args.clone()).await {
         return match result {

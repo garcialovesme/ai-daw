@@ -758,7 +758,8 @@ pub(crate) fn resize_audio_clips_for_transport(
     let mut out = Vec::new();
     for track in &project.tracks {
         for clip in &track.clips {
-            if clip.audio.is_none() {
+            // A warped clip follows the tempo, so its length in beats stays as it is.
+            if clip.audio.as_ref().is_none_or(|a| a.warp_bpm.is_some()) {
                 continue;
             }
             let span_sec = old_map.beats_to_seconds(clip.start + clip.length)
@@ -1187,8 +1188,7 @@ pub(crate) fn set_clip_rate_as(
         pitch_semitones,
     }];
     if let Some(c) = project
-        .track(track_id)
-        .and_then(|t| t.clips.iter().find(|c| c.id == clip_id))
+        .clip(track_id, clip_id)
     {
         if let Some(src) = &c.audio {
             if src.rate > 1e-9 {
@@ -1240,8 +1240,7 @@ pub(crate) fn trim_clip_as(
     let clip_id = ClipId(clip);
     let project = state.engine.lock().unwrap().project().clone();
     let existing = project
-        .track(track_id)
-        .and_then(|t| t.clips.iter().find(|c| c.id == clip_id))
+        .clip(track_id, clip_id)
         .ok_or("片段不存在")?
         .clone();
     let start = ai_daw_engine::model::Clip::normalize_start(start);
@@ -1344,8 +1343,7 @@ pub fn clip_bounds_impl(state: &AppState,
     let clip_id = ClipId(clip);
     let project = state.engine.lock().unwrap().project().clone();
     let c = project
-        .track(track_id)
-        .and_then(|t| t.clips.iter().find(|c| c.id == clip_id))
+        .clip(track_id, clip_id)
         .ok_or("片段不存在")?;
     let Some(src) = &c.audio else {
         // MIDI：不夹取（用一个足够大的有限值，避免 JSON 里的 Infinity）。
@@ -2749,6 +2747,126 @@ pub fn set_audio_buffer(state: State<'_, Arc<AppState>>, frames: u32) -> Result<
     state.audio.set_buffer_frames(frames)
 }
 
+// ---------------------------------------------------------------------------
+// Session View
+// ---------------------------------------------------------------------------
+
+/// Edit the Session View. Takes any of the session commands in their serialized form, so that
+/// each does not need an entry point of its own.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn session_edit(
+    state: State<'_, Arc<AppState>>,
+    command: Command,
+) -> Result<Project, String> {
+    match command {
+        Command::SetSlot { .. }
+        | Command::MoveSlot { .. }
+        | Command::InsertScene { .. }
+        | Command::RemoveScene { .. }
+        | Command::RenameScene { .. }
+        | Command::SetLaunchQuantize(_)
+        | Command::SetClipWarp { .. } => Ok(run_one(&state, command)),
+        _ => Err("not a session command".to_string()),
+    }
+}
+
+/// Launch clips together on the project's launch grid. `items` lists tracks with the clip to
+/// start, or `None` to stop the track.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn session_launch(
+    state: State<'_, Arc<AppState>>,
+    items: Vec<(u64, Option<u64>)>,
+) -> Result<(), String> {
+    let quantize = state.engine.lock().unwrap().project().session.quantize;
+    for (track, clip) in items {
+        state.audio.send(TransportCommand::LaunchStage {
+            track: TrackId(track),
+            clip: clip.map(ClipId),
+        })?;
+    }
+    state.audio.send(TransportCommand::LaunchCommit { quantize })
+}
+
+/// Let a track (`None` = all of them) play its arrangement again.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn session_back_to_arrangement(
+    state: State<'_, Arc<AppState>>,
+    track: Option<u64>,
+) -> Result<(), String> {
+    state.audio.send(TransportCommand::BackToArrangement { track: track.map(TrackId) })
+}
+
+/// Longest audio treated as a loop when it is dropped into a slot, in seconds.
+const LOOP_SECONDS: f64 = 32.0;
+
+/// Guess how many beats a loop of this duration holds, given the project tempo.
+///
+/// Loops are cut to whole bars, or to one or two beats when very short; of the lengths that
+/// qualify, take the one whose tempo is nearest the project's. `None` = not a loop.
+fn loop_beats(seconds: f64, tempo: f64) -> Option<f64> {
+    if !(seconds > 0.0 && seconds <= LOOP_SECONDS) {
+        return None;
+    }
+    [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0]
+        .into_iter()
+        .map(|beats| (beats, (beats * 60.0 / seconds / tempo).log2().abs()))
+        .filter(|(_, distance)| *distance <= 0.5)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(beats, _)| beats)
+}
+
+/// Load an audio file into a Session View slot. Loops follow the project tempo; longer
+/// recordings play once at their own speed.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn session_add_audio(
+    state: State<'_, Arc<AppState>>,
+    track: u64,
+    scene: usize,
+    path: String,
+) -> Result<Project, String> {
+    session_add_audio_impl(&state, track, scene, path).await
+}
+
+pub async fn session_add_audio_impl(
+    state: &AppState,
+    track: u64,
+    scene: usize,
+    path: String,
+) -> Result<Project, String> {
+    let assets = Arc::clone(&state.assets);
+    let file = path.clone();
+    let audio = crate::tauri_api::async_runtime::spawn_blocking(move || assets.load(&file))
+        .await
+        .map_err(|e| e.to_string())??;
+    let seconds = audio.frames() as f64 / audio.sample_rate;
+    if !(seconds.is_finite() && seconds > 0.0) {
+        return Err(format!("no audio in {path}"));
+    }
+    let tempo = state.engine.lock().unwrap().project().transport.tempo;
+    let beats = loop_beats(seconds, tempo);
+    let name = std::path::Path::new(&path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let clip = ai_daw_engine::model::Clip {
+        id: ClipId(0),
+        start: 0.0,
+        length: beats.unwrap_or(seconds * tempo / 60.0),
+        notes: vec![],
+        audio: Some(AudioSource {
+            path,
+            offset_frames: 0,
+            frames: Some(audio.frames() as u64),
+            rate: 1.0,
+            pitch_semitones: 0.0,
+            warp_bpm: beats.map(|b| b * 60.0 / seconds),
+        }),
+    };
+    let slot = ai_daw_engine::model::SlotContent { clip, name, looped: beats.is_some() };
+    let command = Command::SetSlot { track: TrackId(track), scene, slot: Some(slot) };
+    Ok(run_one(state, command))
+}
+
 /// 开始播放。
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn transport_play_impl(state: &AppState) -> Result<(), String> {
@@ -3147,14 +3265,17 @@ fn normalize_project(mut project: Project) -> Project {
         track.mixer.gain_db =
             ai_daw_engine::model::MixerChannel::normalize_gain_db(track.mixer.gain_db);
         track.mixer.pan = ai_daw_engine::model::MixerChannel::normalize_pan(track.mixer.pan);
-        for clip in track.clips.iter_mut() {
-            clip.start = ai_daw_engine::model::Clip::normalize_start(clip.start);
-            clip.length = ai_daw_engine::model::Clip::normalize_length(clip.length);
-            for note in clip.notes.iter_mut() {
-                *note = Note::normalize(note.clone());
-            }
+    }
+    let on_timeline = project.tracks.iter_mut().flat_map(|t| t.clips.iter_mut());
+    let in_session = project.session.slots.iter_mut().map(|s| &mut s.clip);
+    for clip in on_timeline.chain(in_session) {
+        clip.start = ai_daw_engine::model::Clip::normalize_start(clip.start);
+        clip.length = ai_daw_engine::model::Clip::normalize_length(clip.length);
+        for note in clip.notes.iter_mut() {
+            *note = Note::normalize(note.clone());
         }
     }
+    project.session.quantize = project.session.quantize.normalize();
     // 旧工程文件可能没有音符 id；补号后当前工程与保存基线才可比。
     project.ensure_note_ids();
     project
@@ -3671,8 +3792,7 @@ pub async fn split_clip(
         let engine = state.engine.lock().unwrap();
         engine
             .project()
-            .track(TrackId(track))
-            .and_then(|t| t.clips.iter().find(|c| c.id == ClipId(clip)))
+            .clip(TrackId(track), ClipId(clip))
             .and_then(|c| c.audio.clone())
             .filter(|a| a.frames.is_none())
     };
@@ -4638,6 +4758,8 @@ pub struct TrackMeter {
     pub track: u64,
     /// 读数。
     pub value: ai_daw_engine::meter::MeterValue,
+    /// What the track is playing from the Session View.
+    pub launch: ai_daw_engine::meter::LaunchValue,
 }
 
 /// 读一次电平表：取走峰值并清零（界面按自己的节奏轮询）。
@@ -4658,6 +4780,7 @@ pub fn mixer_meters_impl(state: &AppState) -> MeterSnapshot {
             .map(|(slot, track)| TrackMeter {
                 track,
                 value: meter.read_track(slot),
+                launch: meter.read_launch(slot),
             })
             .collect(),
     }
@@ -5772,5 +5895,15 @@ mod tests {
 
         // 不存在的轨道必须明确报错，不能静默成功。
         assert!(apply_sound_memory_inner(&state, TrackId(9999), &memory, Actor::Human).is_err());
+    }
+
+    #[test]
+    fn loops_are_recognized_by_their_length() {
+        // Two bars recorded at 125 BPM, dropped into a 120 BPM project.
+        assert_eq!(loop_beats(8.0 * 60.0 / 125.0, 120.0), Some(8.0));
+        assert_eq!(loop_beats(0.5, 120.0), Some(1.0));
+        // As long as a song: leave it alone.
+        assert_eq!(loop_beats(180.0, 120.0), None);
+        assert_eq!(loop_beats(0.0, 120.0), None);
     }
 }

@@ -379,6 +379,7 @@ fn render(
                 frames: Some(take.samples.len() as u64),
                 rate: 1.0,
                 pitch_semitones: 0.0,
+                warp_bpm: None,
             },
             at: Some(snapshot.track_index + 1),
         },

@@ -1788,6 +1788,7 @@ fn save_and_import(
         frames: None,
         rate: 1.0,
         pitch_semitones: 0.0,
+        warp_bpm: None,
     };
     let command = EngineCommand::AddAudioTrack {
         name: format!("{provider_name} 生成"),

@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    AudioSource, AutomationPoint, ClipId, ClipPlacement, ClipRef, HarmonyBar, Note, NoteEdit,
-    PanLaw, PitchRange, PluginInstance, Section, Send, TrackId,
+    AudioSource, AutomationPoint, ClipId, ClipPlacement, ClipRef, HarmonyBar, LaunchQuantize, Note, NoteEdit,
+    PanLaw, PitchRange, PluginInstance, Section, Send, Slot, TrackId,
 };
 
 /// 变更来源。
@@ -130,6 +130,23 @@ pub enum Event {
         clip: ClipId,
         length: f64,
     },
+    ClipWarpChanged {
+        actor: Actor,
+        track: TrackId,
+        clip: ClipId,
+        bpm: Option<f64>,
+    },
+    /// A Session View slot was filled or emptied.
+    SlotSet {
+        actor: Actor,
+        track: TrackId,
+        scene: usize,
+        slot: Option<Slot>,
+    },
+    SceneInserted { actor: Actor, at: usize },
+    SceneRemoved { actor: Actor, at: usize },
+    SceneRenamed { actor: Actor, scene: usize, name: String },
+    LaunchQuantizeChanged { actor: Actor, quantize: LaunchQuantize },
     /// 音符新增。
     NoteAdded {
         actor: Actor,
@@ -382,6 +399,12 @@ impl Event {
             | Event::ClipMoved { actor, .. }
             | Event::ClipsMoved { actor, .. }
             | Event::ClipResized { actor, .. }
+            | Event::ClipWarpChanged { actor, .. }
+            | Event::SlotSet { actor, .. }
+            | Event::SceneInserted { actor, .. }
+            | Event::SceneRemoved { actor, .. }
+            | Event::SceneRenamed { actor, .. }
+            | Event::LaunchQuantizeChanged { actor, .. }
             | Event::NoteAdded { actor, .. }
             | Event::NotesAdded { actor, .. }
             | Event::NotesReplaced { actor, .. }

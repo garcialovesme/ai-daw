@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::clip::ClipId;
+use super::clip::{Clip, ClipId};
+use super::session::Session;
 use super::track::{MixerChannel, PluginInstance, Track, TrackId};
 use super::transport::Transport;
 
@@ -130,9 +131,42 @@ pub struct Project {
     /// 音符级标签（键 = `"track:clip:id"`）。空时不写进 JSON。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub note_tags: BTreeMap<String, NoteTag>,
+    /// Session View: clips launched live instead of from the timeline.
+    #[serde(default, skip_serializing_if = "Session::is_empty")]
+    pub session: Session,
 }
 
 impl Project {
+    /// Find a clip by id, on the timeline or in the Session View.
+    pub fn clip(&self, track: TrackId, clip: ClipId) -> Option<&Clip> {
+        self.track(track)?
+            .clips
+            .iter()
+            .find(|c| c.id == clip)
+            .or_else(|| self.session.slot_of_clip(track, clip).map(|s| &s.clip))
+    }
+
+    /// See [`Project::clip`].
+    pub fn clip_mut(&mut self, track: TrackId, clip: ClipId) -> Option<&mut Clip> {
+        let on_timeline = self.tracks.iter_mut().find(|t| t.id == track)?;
+        if let Some(found) = on_timeline.clips.iter_mut().find(|c| c.id == clip) {
+            return Some(found);
+        }
+        self.session
+            .slots
+            .iter_mut()
+            .find(|s| s.track == track && s.clip.id == clip)
+            .map(|s| &mut s.clip)
+    }
+
+    /// Every clip in the project, on the timeline and in the Session View.
+    pub fn all_clips(&self) -> impl Iterator<Item = &Clip> {
+        self.tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .chain(self.session.slots.iter().map(|s| &s.clip))
+    }
+
     /// 创建空工程：默认传输设置（120 BPM、4/4）、无轨道、默认总输出通道。
     pub fn new(name: impl Into<String>) -> Self {
         Project {
@@ -145,6 +179,7 @@ impl Project {
             harmony: vec![],
             sections: vec![],
             note_tags: BTreeMap::new(),
+            session: Session::default(),
         }
     }
 
@@ -265,9 +300,7 @@ impl Project {
     /// 宿主据此在**构建调度表之前**把素材加载好（解码是 IO，绝不能发生在音频回调里）。
     pub fn audio_paths(&self) -> Vec<String> {
         let mut out: Vec<String> = self
-            .tracks
-            .iter()
-            .flat_map(|t| t.clips.iter())
+            .all_clips()
             .filter_map(|c| c.audio.as_ref().map(|a| a.path.clone()))
             .collect();
         out.sort();
@@ -280,8 +313,10 @@ impl Project {
     /// 按**片段内顺序**发号，因此同一个旧工程每次加载得到的 id 完全一致——「稳定」指的就是
     /// 这个：一次会话内不会被后续编辑改动，跨会话也可复现。
     pub fn ensure_note_ids(&mut self) {
-        for track in &mut self.tracks {
-            for clip in &mut track.clips {
+        let on_timeline = self.tracks.iter_mut().flat_map(|t| t.clips.iter_mut());
+        let in_session = self.session.slots.iter_mut().map(|s| &mut s.clip);
+        {
+            for clip in on_timeline.chain(in_session) {
                 let mut next = clip.notes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
                 let mut seen = std::collections::HashSet::new();
                 for note in &mut clip.notes {

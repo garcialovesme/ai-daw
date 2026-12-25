@@ -603,6 +603,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 }),
             }],
             mixer: MixerChannel::default(),

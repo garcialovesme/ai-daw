@@ -518,6 +518,7 @@ fn merging_an_audio_clip_is_refused_instead_of_half_applied() {
                 frames: Some(1000),
                 rate: 1.0,
                 pitch_semitones: 0.0,
+                warp_bpm: None,
             },
         },
         agent(),

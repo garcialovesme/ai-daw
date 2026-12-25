@@ -8,6 +8,7 @@ pub mod command_queue;
 pub mod compose;
 pub mod event;
 pub mod handoff;
+mod launch;
 pub mod harmony;
 pub mod midi;
 pub mod meter;

@@ -1272,6 +1272,7 @@ pub(crate) fn trim_clip_as(
                 frames: Some(frames),
                 rate: src.rate,
                 pitch_semitones: src.pitch_semitones,
+                warp_bpm: None,
             }),
         });
     } else if !existing.notes.is_empty() {
@@ -3602,6 +3603,7 @@ pub async fn import_audio_impl(
                 frames: Some(frames),
                 rate: 1.0,
                 pitch_semitones: 0.0,
+                warp_bpm: None,
             },
         }],
     )
@@ -3647,6 +3649,7 @@ pub fn add_audio_clip(
                 frames,
                 rate: 1.0,
                 pitch_semitones: 0.0,
+                warp_bpm: None,
             },
         },
     )
@@ -3706,6 +3709,7 @@ pub async fn split_clip(
                 frames: Some(visible.clamp(1, total.saturating_sub(offset).max(1))),
                 rate: src.rate,
                 pitch_semitones: src.pitch_semitones,
+                warp_bpm: None,
             }),
         });
     }
@@ -3936,6 +3940,7 @@ pub(crate) fn record_stop_as(
                     frames: Some(audio.frames() as u64),
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 },
             },
         )
@@ -5550,6 +5555,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 }),
             }],
             mixer: MixerChannel {

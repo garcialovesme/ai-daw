@@ -130,6 +130,33 @@ fn describe_one(project: &Project, command: &Command) -> (String, Option<String>
             track_name(project, *track),
             vec![num("rate", *rate), num("pitch", *pitch_semitones)],
         ),
+        Command::SetClipWarp { track, bpm, .. } => (
+            "set_clip_warp",
+            track_name(project, *track),
+            bpm.map(|b| vec![num("bpm", b)]).unwrap_or_default(),
+        ),
+        Command::SetSlot { track, scene, slot } => (
+            if slot.is_some() { "set_slot" } else { "clear_slot" },
+            track_name(project, *track),
+            vec![num("scene", (*scene + 1) as f64)],
+        ),
+        Command::MoveSlot { track, to_scene, .. } => (
+            "move_slot",
+            track_name(project, *track),
+            vec![num("scene", (*to_scene + 1) as f64)],
+        ),
+        Command::InsertScene { at } => {
+            ("insert_scene", None, vec![num("scene", (*at + 1) as f64)])
+        }
+        Command::RemoveScene { at } => {
+            ("remove_scene", None, vec![num("scene", (*at + 1) as f64)])
+        }
+        Command::RenameScene { scene, name } => (
+            "rename_scene",
+            None,
+            vec![num("scene", (*scene + 1) as f64), text("name", name.clone())],
+        ),
+        Command::SetLaunchQuantize(_) => ("set_launch_quantize", None, vec![]),
         Command::RemoveClip { track, .. } => ("remove_clip", track_name(project, *track), vec![]),
         Command::MoveClip { track, start, .. } => (
             "move_clip",

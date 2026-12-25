@@ -1,7 +1,7 @@
 use crate::model::{
     ArticulationSource, ArticulationSwitch, AudioSource, AutomationPoint, BeatFilter, ClipId,
-    ClipPlacement, ClipRef, CueSheetPlan, FitMode, HarmonyBar, MidiEventAt, MpeConfig, Note,
-    NoteEdit, NotePatch, NoteRange, NoteTag, PanLaw, PitchRange, Section, Send, StrumDirection,
+    ClipPlacement, ClipRef, CueSheetPlan, FitMode, HarmonyBar, LaunchQuantize, MidiEventAt, MpeConfig, Note,
+    NoteEdit, NotePatch, NoteRange, NoteTag, PanLaw, PitchRange, Section, Send, SlotContent, StrumDirection,
     TrackId, VelocityShape,
 };
 
@@ -101,6 +101,23 @@ pub enum Command {
         rate: f64,
         pitch_semitones: f64,
     },
+    /// Make an audio clip follow the project tempo (`bpm` = tempo of the material), or stop
+    /// following it (`None`).
+    SetClipWarp { track: TrackId, clip: ClipId, bpm: Option<f64> },
+    /// Fill a Session View slot, replacing what was there. `None` empties it.
+    ///
+    /// The clip gets a new id unless it already sits in this slot.
+    SetSlot { track: TrackId, scene: usize, slot: Option<SlotContent> },
+    /// Move a clip to another slot, replacing what was there.
+    MoveSlot { track: TrackId, scene: usize, to_track: TrackId, to_scene: usize },
+    /// Open an empty Session View row at this position.
+    InsertScene { at: usize },
+    /// Remove a Session View row and its clips.
+    RemoveScene { at: usize },
+    /// Name a Session View row.
+    RenameScene { scene: usize, name: String },
+    /// Set the grid that launched clips wait for.
+    SetLaunchQuantize(LaunchQuantize),
     /// 从轨道上删除一个片段。
     RemoveClip { track: TrackId, clip: ClipId },
     /// 把片段移动到新的起始拍。

@@ -1,7 +1,7 @@
 use crate::apply::apply;
 use crate::command::Command;
 use crate::event::{Actor, Event};
-use crate::model::{ClipId, Project, TrackId};
+use crate::model::{ClipId, Project, Session, Slot, TrackId};
 use crate::op::{describe, OpRecord};
 use crate::tempo::TempoMap;
 
@@ -185,11 +185,7 @@ impl Engine {
 
     /// 按「轨道 + 片段」取片段（只读）。
     fn find_clip(&self, track: TrackId, clip: ClipId) -> Option<&crate::model::Clip> {
-        self.project
-            .track(track)?
-            .clips
-            .iter()
-            .find(|c| c.id == clip)
+        self.project.clip(track, clip)
     }
 
     /// 把当前工程记为「已保存」的基线（保存成功后调用）。
@@ -677,11 +673,7 @@ impl Engine {
                 pitch_semitones,
             } => {
                 // 只对**音频片段**有效；MIDI 片段 / 不存在的片段安静忽略。
-                let Some(existing) = self
-                    .project
-                    .track(*track)
-                    .and_then(|t| t.clips.iter().find(|c| c.id == *clip))
-                else {
+                let Some(existing) = self.project.clip(*track, *clip) else {
                     return vec![];
                 };
                 if existing.audio.is_none() {
@@ -695,6 +687,84 @@ impl Engine {
                     pitch_semitones: crate::model::AudioSource::normalize_pitch(*pitch_semitones),
                 }]
             }
+            Command::SetClipWarp { track, clip, bpm } => {
+                match self.project.clip(*track, *clip) {
+                    Some(existing) if existing.audio.is_some() => vec![Event::ClipWarpChanged {
+                        actor: actor.clone(),
+                        track: *track,
+                        clip: *clip,
+                        bpm: crate::model::AudioSource::normalize_warp(*bpm),
+                    }],
+                    _ => vec![],
+                }
+            }
+            Command::SetSlot { track, scene, slot } => {
+                if self.project.track(*track).is_none() || *scene >= Session::MAX_SCENES {
+                    return vec![];
+                }
+                let present = self.project.session.slot(*track, *scene).map(|s| s.clip.id);
+                let slot = slot.as_ref().map(|content| {
+                    let mut clip = content.clip.clone();
+                    if present != Some(clip.id) {
+                        clip.id = self.alloc_clip_id();
+                    }
+                    clip.start = 0.0;
+                    clip.length = crate::model::Clip::normalize_length(clip.length);
+                    clip.notes = assign_ids(&[], &clip.notes);
+                    Slot {
+                        track: *track,
+                        scene: *scene,
+                        clip,
+                        name: content.name.clone(),
+                        looped: content.looped,
+                    }
+                });
+                if slot.is_none() && present.is_none() {
+                    return vec![];
+                }
+                vec![Event::SlotSet { actor: actor.clone(), track: *track, scene: *scene, slot }]
+            }
+            Command::MoveSlot { track, scene, to_track, to_scene } => {
+                let source = self.project.session.slot(*track, *scene).cloned();
+                let (Some(mut slot), Some(_)) = (source, self.project.track(*to_track)) else {
+                    return vec![];
+                };
+                if (track, scene) == (to_track, to_scene) || *to_scene >= Session::MAX_SCENES {
+                    return vec![];
+                }
+                slot.track = *to_track;
+                slot.scene = *to_scene;
+                vec![
+                    Event::SlotSet {
+                        actor: actor.clone(),
+                        track: *track,
+                        scene: *scene,
+                        slot: None,
+                    },
+                    Event::SlotSet {
+                        actor: actor.clone(),
+                        track: *to_track,
+                        scene: *to_scene,
+                        slot: Some(slot),
+                    },
+                ]
+            }
+            Command::InsertScene { at } => vec![Event::SceneInserted {
+                actor: actor.clone(),
+                at: (*at).min(Session::MAX_SCENES - 1),
+            }],
+            Command::RemoveScene { at } => {
+                vec![Event::SceneRemoved { actor: actor.clone(), at: *at }]
+            }
+            Command::RenameScene { scene, name } => vec![Event::SceneRenamed {
+                actor: actor.clone(),
+                scene: *scene,
+                name: name.trim().to_string(),
+            }],
+            Command::SetLaunchQuantize(quantize) => vec![Event::LaunchQuantizeChanged {
+                actor: actor.clone(),
+                quantize: quantize.normalize(),
+            }],
             Command::RemoveClip { track, clip } => {
                 vec![Event::ClipRemoved {
                     actor: actor.clone(),
@@ -807,6 +877,7 @@ impl Engine {
                         frames: Some(left_frames),
                         rate: src.rate,
                         pitch_semitones: src.pitch_semitones,
+                        warp_bpm: None,
                     });
                     right_audio = Some(crate::model::AudioSource {
                         path: src.path.clone(),
@@ -814,6 +885,7 @@ impl Engine {
                         frames: Some(window - left_frames),
                         rate: src.rate,
                         pitch_semitones: src.pitch_semitones,
+                        warp_bpm: None,
                     });
                 }
 
@@ -1843,9 +1915,7 @@ fn now_millis() -> u64 {
 fn next_ids(project: &Project) -> (u64, u64) {
     let tracks = project.tracks.iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
     let clips = project
-        .tracks
-        .iter()
-        .flat_map(|t| t.clips.iter())
+        .all_clips()
         .map(|c| c.id.0)
         .max()
         .unwrap_or(0)
@@ -2115,6 +2185,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 },
             },
             Actor::Human,
@@ -2178,6 +2249,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 }),
             },
             Actor::Human,
@@ -3655,6 +3727,7 @@ mod tests {
                     frames: Some(800),
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 },
             },
             Actor::Human,
@@ -3855,6 +3928,7 @@ mod tests {
                     frames: Some(800),
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 },
                 at: Some(1),
             },
@@ -4044,5 +4118,44 @@ mod tests {
             )
             .is_empty());
         assert_eq!(e.project().track(b).unwrap().output, None);
+    }
+
+    #[test]
+    fn session_slots_can_be_filled_edited_moved_and_undone() {
+        let mut e = Engine::new("t");
+        let track = match &e.execute(Command::AddTrack { name: "A".into() }, Actor::Human)[0] {
+            Event::TrackAdded { id, .. } => *id,
+            other => panic!("{other:?}"),
+        };
+        e.execute(Command::AddClip { track, start: 0.0, length: 4.0 }, Actor::Human);
+        let content = crate::model::SlotContent {
+            clip: e.project().tracks[0].clips[0].clone(),
+            name: "Loop".into(),
+            looped: true,
+        };
+        let fill = Command::SetSlot { track, scene: 2, slot: Some(content) };
+        e.execute(fill, Actor::Human);
+        let id = e.project().session.slots[0].clip.id;
+        assert_ne!(id, e.project().tracks[0].clips[0].id, "a copy gets its own id");
+
+        // Ordinary clip commands reach clips in the grid.
+        let resize = Command::ResizeClip { track, clip: id, length: 8.0 };
+        e.execute(resize, Actor::Human);
+        assert_eq!(e.project().session.slots[0].clip.length, 8.0);
+
+        let shift = Command::MoveSlot { track, scene: 2, to_track: track, to_scene: 5 };
+        e.execute(shift, Actor::Human);
+        assert_eq!(e.project().session.slot(track, 5).unwrap().clip.id, id);
+        assert!(e.project().session.slot(track, 2).is_none());
+        assert!(e.undo());
+        assert!(e.project().session.slot(track, 5).is_none());
+        assert_eq!(e.project().session.slot(track, 2).unwrap().clip.id, id);
+
+        e.execute(Command::RemoveClip { track, clip: id }, Actor::Human);
+        assert!(e.project().session.slots.is_empty());
+        assert_eq!(e.project().tracks[0].clips.len(), 1);
+        assert!(e.undo());
+        e.execute(Command::RemoveTrack(track), Actor::Human);
+        assert!(e.project().session.slots.is_empty());
     }
 }

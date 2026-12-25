@@ -343,6 +343,10 @@ pub struct AudioSource {
     /// 升降调（半音，0 = 不变；正 = 升高）。改它**只变调，不改时长**。
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pitch_semitones: f64,
+    /// Tempo of the material in BPM. When set, the clip is stretched to follow the project tempo
+    /// (without changing pitch); otherwise it plays at its own speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warp_bpm: Option<f64>,
 }
 
 /// `rate` 的缺省值（原速）。
@@ -367,6 +371,19 @@ impl AudioSource {
     pub const MAX_RATE: f64 = 4.0;
     /// 升降调上限（半音，正负对称）。
     pub const MAX_PITCH_SEMITONES: f64 = 24.0;
+
+    /// Playback speed at project tempo `bpm`, following it if the clip is warped.
+    pub fn rate_at(&self, bpm: f64) -> f64 {
+        match self.warp_bpm {
+            Some(own) if own.is_finite() && own > 0.0 => Self::normalize_rate(self.rate * bpm / own),
+            _ => Self::normalize_rate(self.rate),
+        }
+    }
+
+    /// Limit an entered tempo to a plausible range.
+    pub fn normalize_warp(bpm: Option<f64>) -> Option<f64> {
+        bpm.filter(|b| b.is_finite()).map(|b| b.clamp(20.0, 400.0))
+    }
 
     /// 归一化：速度/升降调夹到合法区间，非有限值回落到缺省（而不是把 NaN 带进播放）。
     pub fn normalize_rate(rate: f64) -> f64 {
@@ -999,6 +1016,7 @@ mod tests {
                 frames: Some(480),
                 rate: 1.0,
                 pitch_semitones: 0.0,
+                warp_bpm: None,
             }),
         };
         let back: Clip = serde_json::from_str(&serde_json::to_string(&clip).unwrap()).unwrap();
@@ -1030,6 +1048,7 @@ mod tests {
             frames: None,
             rate: 1.0,
             pitch_semitones: 0.0,
+            warp_bpm: None,
         };
         assert_eq!(
             serde_json::to_string(&src).unwrap(),
@@ -1055,6 +1074,7 @@ mod tests {
             frames: None,
             rate: 2.5,
             pitch_semitones: -12.0,
+            warp_bpm: None,
         };
         let json = serde_json::to_string(&src).unwrap();
         assert!(json.contains("\"rate\":2.5"), "{json}");

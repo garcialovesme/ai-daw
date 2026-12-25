@@ -136,6 +136,16 @@ pub enum TransportCommand {
         /// `false` = 旁通。
         enabled: bool,
     },
+    /// Get a Session View clip ready to launch on `track` (`None` = stop the track). Takes effect
+    /// with the next [`Self::LaunchCommit`], so that a whole scene starts on the same beat.
+    LaunchStage {
+        track: TrackId,
+        clip: Option<crate::model::ClipId>,
+    },
+    /// Launch everything staged at the next point of the grid. Starts the transport if needed.
+    LaunchCommit { quantize: crate::model::LaunchQuantize },
+    /// Return a track (`None` = all of them) from the Session View to its arrangement.
+    BackToArrangement { track: Option<TrackId> },
     /// 把当前活着的**插件实例**交给宿主预置的回收槽（重建播放器前调用）。
     /// 结构性变更会重建播放器；实例上挂着两样重建会丢的东西——外部插件的内部补丁，以及
     /// 绑定在实例上的原生界面窗口。收到这条命令时，回调把实例搬进回收槽，重建后的播放器

@@ -189,6 +189,123 @@ struct NotePlan {
     end_frame: u64,
 }
 
+/// Resolution of a launch clip's own timeline.
+pub const TICKS_PER_BEAT: f64 = 480_000.0;
+
+/// A Session View clip. Its events are placed on its own timeline, counted in ticks
+/// ([`TICKS_PER_BEAT`]) from the start of the clip, because the frame it starts at is only known
+/// once it is launched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScheduledLaunchClip {
+    pub clip: crate::model::ClipId,
+    /// Length of one pass, in beats.
+    pub length: f64,
+    pub looped: bool,
+    /// Sorted events; `frame` holds ticks.
+    pub events: Vec<ScheduledMidi>,
+    pub pitch_spans: Vec<PitchSpan>,
+    /// Material of an audio clip, starting at frame 0.
+    pub audio: Option<ScheduledAudioClip>,
+}
+
+/// Tempo map and "sample rate" under which one frame equals one tick.
+pub(crate) fn tick_clock() -> (TempoMap, f64) {
+    let transport = crate::model::Transport { tempo: 120.0, ..Default::default() };
+    (TempoMap::from_transport(&transport), TICKS_PER_BEAT * 2.0)
+}
+
+/// Connect a clip to its material. `None` if there is nothing to play.
+fn schedule_audio(
+    source: &crate::model::AudioSource,
+    assets: &dyn SampleProvider,
+    (start_frame, end_frame): (u64, u64),
+    tempo: f64,
+    sample_rate: f64,
+) -> Option<ScheduledAudioClip> {
+    let audio = assets.get(&source.path)?;
+    let total = audio.frames() as u64;
+    let offset = source.offset_frames.min(total);
+    // 素材窗口 = 显式长度（切分/裁剪记录下来的）或「到结尾」；都要夹到可用范围。
+    let window = source.frames.unwrap_or(total - offset).min(total - offset);
+    if window == 0 || end_frame <= start_frame {
+        return None;
+    }
+    Some(ScheduledAudioClip {
+        start_frame,
+        end_frame,
+        offset_frames: offset,
+        source_window_frames: window,
+        rate: source.rate_at(tempo),
+        // 素材与工程采样率不同 → 读指针要按这个比值重采样（见字段文档）。
+        source_ratio: if sample_rate > 0.0 && audio.sample_rate > 0.0 {
+            audio.sample_rate / sample_rate
+        } else {
+            1.0
+        },
+        pitch_semitones: crate::model::AudioSource::normalize_pitch(source.pitch_semitones),
+        audio,
+    })
+}
+
+/// Lay out one Session View clip on its own timeline.
+fn schedule_launch_clip(
+    project: &Project,
+    slot: &crate::model::Slot,
+    meta: Option<&TrackMeta>,
+    tempo: f64,
+    sample_rate: f64,
+    assets: &dyn SampleProvider,
+) -> ScheduledLaunchClip {
+    let mut out = ScheduledLaunchClip {
+        clip: slot.clip.id,
+        length: crate::model::Clip::normalize_length(slot.clip.length),
+        looped: slot.looped,
+        events: Vec::new(),
+        pitch_spans: Vec::new(),
+        audio: None,
+    };
+    if let Some(source) = &slot.clip.audio {
+        out.audio = schedule_audio(source, assets, (0, u64::MAX), tempo, sample_rate);
+        return out;
+    }
+    // Run the clip through the normal scheduler as a one-clip project whose frames are ticks, so
+    // expression, articulations and MPE behave exactly as they do in the arrangement.
+    let mut single = Project::new("");
+    single.transport.tempo = 120.0;
+    let prefix = format!("{}:{}:", slot.track.0, slot.clip.id.0);
+    single.note_tags = project
+        .note_tags
+        .range(prefix.clone()..)
+        .take_while(|(key, _)| key.starts_with(&prefix))
+        .map(|(key, tag)| (key.clone(), tag.clone()))
+        .collect();
+    single.tracks.push(crate::model::Track {
+        id: slot.track,
+        name: String::new(),
+        instrument: None,
+        effects: vec![],
+        clips: vec![crate::model::Clip { start: 0.0, ..slot.clip.clone() }],
+        mixer: MixerChannel::default(),
+        sends: vec![],
+        output: None,
+        automation: vec![],
+        meta: meta.map(|m| {
+            // Track-wide events belong to the arrangement's timeline.
+            let mut meta = m.clone();
+            meta.midi_events.clear();
+            meta
+        }),
+    });
+    let track = ScheduledEvents::from_project(&single, tick_clock().1).tracks.remove(0);
+    let end = (out.length * TICKS_PER_BEAT).round() as u64;
+    out.events = track.events;
+    for event in out.events.iter_mut() {
+        event.frame = event.frame.min(end);
+    }
+    out.pitch_spans = track.pitch_spans;
+    out
+}
+
 /// 单轨的定帧事件表与播放所需信息（自带插件引用与混音参数，使 `Player` 不依赖 `Project`）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledTrack {
@@ -210,6 +327,8 @@ pub struct ScheduledTrack {
     pub mpe: Option<crate::model::MpeConfig>,
     /// 音频片段（可能为空）。素材缺失的片段不会出现在这里（按静音处理）。
     pub audio_clips: Vec<ScheduledAudioClip>,
+    /// Session View clips of this track.
+    pub launch_clips: Vec<ScheduledLaunchClip>,
     /// 自动化车道（已解析参数；求值时按速度表换算拍）。
     pub lanes: Vec<ScheduledLane>,
     /// 发送（目标已解析成轨道下标）。
@@ -389,38 +508,9 @@ impl ScheduledEvents {
             for clip in &track.clips {
                 // 音频片段：接素材、定绝对帧。素材缺失 → 整段静音（跳过）。
                 if let Some(source) = &clip.audio {
-                    let Some(audio) = assets.get(&source.path) else {
-                        continue;
-                    };
-                    let total = audio.frames() as u64;
-                    let offset = source.offset_frames.min(total);
-                    // 素材窗口 = 显式长度（切分/裁剪记录下来的）或「到结尾」；都要夹到可用范围。
-                    let window = source.frames.unwrap_or(total - offset).min(total - offset);
-                    if window == 0 {
-                        continue;
-                    }
-                    let start_frame = to_frame(clip.start);
-                    let end_frame = to_frame(clip.start + clip.length);
-                    if end_frame <= start_frame {
-                        continue;
-                    }
-                    audio_clips.push(ScheduledAudioClip {
-                        start_frame,
-                        end_frame,
-                        offset_frames: offset,
-                        source_window_frames: window,
-                        rate: crate::model::AudioSource::normalize_rate(source.rate),
-                        // 素材与工程采样率不同 → 读指针要按这个比值重采样（见字段文档）。
-                        source_ratio: if sample_rate > 0.0 && audio.sample_rate > 0.0 {
-                            audio.sample_rate / sample_rate
-                        } else {
-                            1.0
-                        },
-                        pitch_semitones: crate::model::AudioSource::normalize_pitch(
-                            source.pitch_semitones,
-                        ),
-                        audio,
-                    });
+                    let range = (to_frame(clip.start), to_frame(clip.start + clip.length));
+                    let tempo = map.tempo_at(clip.start);
+                    audio_clips.extend(schedule_audio(source, assets, range, tempo, sample_rate));
                     continue;
                 }
                 // 片段是**裁剪窗口**：起点落在方框外的音符不发声，越过方框尾端的在尾端截断。
@@ -778,6 +868,16 @@ impl ScheduledEvents {
                     edges[*source].push(self_index);
                 }
             }
+            let launch_clips = project
+                .session
+                .slots
+                .iter()
+                .filter(|slot| slot.track == track.id)
+                .map(|slot| {
+                    let meta = track.meta.as_ref();
+                    schedule_launch_clip(project, slot, meta, map.tempo_at(0.0), sample_rate, assets)
+                })
+                .collect();
             tracks.push(ScheduledTrack {
                 track_id: track.id,
                 instrument: track.instrument.clone(),
@@ -792,6 +892,7 @@ impl ScheduledEvents {
                     .unwrap_or(TrackMeta::DEFAULT_PITCH_BEND_RANGE),
                 mpe: track.meta.as_ref().and_then(|m| m.mpe),
                 audio_clips,
+                launch_clips,
                 lanes,
                 sends,
                 output,

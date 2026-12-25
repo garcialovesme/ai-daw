@@ -15,7 +15,7 @@
 //! - 界面线程：调 `read_*`，一次 `swap` 拿走。弹道、峰值保持、削波显示全在界面上做。
 //! - 槽位号 = 该轨在 `project.tracks` 里的下标；超过 [`METER_SLOTS`] 的轨道不计量。
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +128,32 @@ pub struct MeterBank {
     tracks: Box<[MeterSlot]>,
     master: MeterSlot,
     engine: EngineLoad,
+    launch: Box<[LaunchSlot]>,
+}
+
+/// What a track is playing from the Session View. Written by the audio thread.
+#[derive(Debug, Default)]
+struct LaunchSlot {
+    /// The track is taken over by the Session View (even if it is silent).
+    engaged: AtomicBool,
+    /// Clip ids; 0 = none.
+    playing: AtomicU64,
+    /// Clip waiting to start; [`STOP_QUEUED`] = waiting to stop.
+    queued: AtomicU64,
+    /// Position within the clip (0..1, `f32` bits).
+    progress: AtomicU32,
+}
+
+const STOP_QUEUED: u64 = u64::MAX;
+
+/// Session View state of one track, as shown in the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct LaunchValue {
+    pub engaged: bool,
+    pub playing: Option<u64>,
+    pub queued: Option<u64>,
+    pub stop_queued: bool,
+    pub progress: f32,
 }
 
 /// How hard the audio callback is working. Written by the audio thread, read by the interface.
@@ -166,6 +192,39 @@ impl MeterBank {
             tracks: (0..METER_SLOTS).map(|_| MeterSlot::default()).collect(),
             master: MeterSlot::default(),
             engine: EngineLoad::default(),
+            launch: (0..METER_SLOTS).map(|_| LaunchSlot::default()).collect(),
+        }
+    }
+
+    /// Publish what a track plays from the Session View. `queued`: `Some(None)` = about to stop.
+    #[inline]
+    pub(crate) fn publish_launch(
+        &self,
+        slot: usize,
+        engaged: bool,
+        playing: Option<u64>,
+        queued: Option<Option<u64>>,
+        progress: f32,
+    ) {
+        let Some(s) = self.launch.get(slot) else { return };
+        s.engaged.store(engaged, Ordering::Relaxed);
+        s.playing.store(playing.unwrap_or(0), Ordering::Relaxed);
+        let queued = queued.map_or(0, |target| target.unwrap_or(STOP_QUEUED));
+        s.queued.store(queued, Ordering::Relaxed);
+        s.progress.store(progress.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Read a track's Session View state.
+    pub fn read_launch(&self, slot: usize) -> LaunchValue {
+        let Some(s) = self.launch.get(slot) else { return LaunchValue::default() };
+        let id = |v: u64| (v != 0 && v != STOP_QUEUED).then_some(v);
+        let queued = s.queued.load(Ordering::Relaxed);
+        LaunchValue {
+            engaged: s.engaged.load(Ordering::Relaxed),
+            playing: id(s.playing.load(Ordering::Relaxed)),
+            queued: id(queued),
+            stop_queued: queued == STOP_QUEUED,
+            progress: f32::from_bits(s.progress.load(Ordering::Relaxed)),
         }
     }
 

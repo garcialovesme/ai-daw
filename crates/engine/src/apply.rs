@@ -60,6 +60,7 @@ pub fn apply(project: &mut Project, event: &Event) {
                 }
                 t.sends.retain(|s| s.target != *id);
             }
+            project.session.slots.retain(|s| s.track != *id);
             project.remove_track_note_tags(*id);
         }
         Event::TrackRenamed { track, name, .. } => {
@@ -155,6 +156,7 @@ pub fn apply(project: &mut Project, event: &Event) {
             if let Some(t) = project.track_mut(*track) {
                 t.clips.retain(|c| c.id != *clip);
             }
+            project.session.slots.retain(|s| !(s.track == *track && s.clip.id == *clip));
             project.remove_clip_note_tags(*track, *clip);
         }
         Event::ClipMoved {
@@ -236,6 +238,27 @@ pub fn apply(project: &mut Project, event: &Event) {
                 t.clips.insert(at, right);
             }
             project.move_note_tags_to_clip(*track, *clip, *new_clip, &right_ids, &left_ids);
+        }
+        Event::ClipWarpChanged { track, clip, bpm, .. } => {
+            if let Some(audio) =
+                find_clip_mut(project, *track, *clip).and_then(|c| c.audio.as_mut())
+            {
+                audio.warp_bpm = crate::model::AudioSource::normalize_warp(*bpm);
+            }
+        }
+        Event::SlotSet { track, scene, slot, .. } => {
+            if let Some(old) = project.session.slot(*track, *scene).map(|s| s.clip.id) {
+                if slot.as_ref().map(|s| s.clip.id) != Some(old) {
+                    project.remove_clip_note_tags(*track, old);
+                }
+            }
+            project.session.set_slot(*track, *scene, slot.clone());
+        }
+        Event::SceneInserted { at, .. } => project.session.insert_scene(*at),
+        Event::SceneRemoved { at, .. } => project.session.remove_scene(*at),
+        Event::SceneRenamed { scene, name, .. } => project.session.rename_scene(*scene, name),
+        Event::LaunchQuantizeChanged { quantize, .. } => {
+            project.session.quantize = quantize.normalize();
         }
         Event::NoteAdded {
             track, clip, note, ..
@@ -370,6 +393,10 @@ pub fn apply(project: &mut Project, event: &Event) {
                 if let Some(t) = project.track_mut(item.track) {
                     t.clips.retain(|c| c.id != item.clip);
                 }
+                project
+                    .session
+                    .slots
+                    .retain(|s| !(s.track == item.track && s.clip.id == item.clip));
                 project.remove_clip_note_tags(item.track, item.clip);
             }
         }
@@ -679,11 +706,7 @@ fn find_clip_mut(
     track: crate::model::TrackId,
     clip: crate::model::ClipId,
 ) -> Option<&mut Clip> {
-    project
-        .track_mut(track)?
-        .clips
-        .iter_mut()
-        .find(|c| c.id == clip)
+    project.clip_mut(track, clip)
 }
 
 #[cfg(test)]

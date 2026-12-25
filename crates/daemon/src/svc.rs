@@ -358,6 +358,7 @@ fn render(app: &crate::tauri_api::AppHandle, runtime: &SvcRuntime, args: &SwapAr
                 // 位置与听感才和原片段一致（窗口本身已经按源窗口截好了）。
                 rate: target.source.rate,
                 pitch_semitones: target.source.pitch_semitones,
+                warp_bpm: None,
             },
             at: Some(target.track_index + 1),
         },

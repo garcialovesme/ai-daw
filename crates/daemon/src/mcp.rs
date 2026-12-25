@@ -7641,6 +7641,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
+                    warp_bpm: None,
                 },
             },
         );

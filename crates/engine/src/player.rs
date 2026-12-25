@@ -8,10 +8,11 @@ use ai_daw_plugin_api::{
 };
 
 use crate::handoff::{InstanceInfo, InstanceManifest, LatencyReport, ParamBook};
+use crate::launch::{mix_faded, Clock, LaunchClip, LaunchVoice, Notes};
 use crate::model::MixerChannel;
 use crate::registry::{PluginRegistry, PluginSlot};
 use crate::schedule::{
-    LaneTarget, PitchSpan, ScheduledAudioClip, ScheduledEvents, ScheduledLane, ScheduledMidi,
+    tick_clock, LaneTarget, PitchSpan, ScheduledAudioClip, ScheduledEvents, ScheduledLane, ScheduledMidi,
     ScheduledSend,
 };
 use crate::stretch::Stretcher;
@@ -110,7 +111,7 @@ const CHASE_SCAN_LIMIT: usize = 4096;
 /// 只服务于「回卷 / 定位后补发」：`start_frame` 在播放头之前、`end_frame` 仍在之后的音，
 /// 要在新位置的第 0 帧重新起音。`velocity` 取的是原 `NoteOn` 的（可能已被音量折叠过）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NoteSpan {
+pub(crate) struct NoteSpan {
     start_frame: u64,
     end_frame: u64,
     channel: u8,
@@ -127,7 +128,7 @@ struct NoteSpan {
 /// 更早的跨度就不可能还在响，可以立刻停。
 ///
 /// 只在构造播放器时调用（控制侧，允许分配）。
-fn note_spans(events: &[ScheduledMidi]) -> (Vec<NoteSpan>, Vec<u64>) {
+pub(crate) fn note_spans(events: &[ScheduledMidi]) -> (Vec<NoteSpan>, Vec<u64>) {
     let mut pending: Vec<NoteSpan> = Vec::new();
     let mut spans: Vec<NoteSpan> = Vec::new();
     for event in events {
@@ -407,14 +408,14 @@ impl Plugin for Bypass {
 }
 
 /// 一条音频片段的运行期状态。
-struct AudioPlayback {
-    clip: ScheduledAudioClip,
+pub(crate) struct AudioPlayback {
+    pub(crate) clip: ScheduledAudioClip,
     /// 素材内的当前帧位置（`stretch` 为 `None` 时用；用 `f64` 累加避免整数漂移）。
-    cursor: f64,
+    pub(crate) cursor: f64,
     /// 变速 / 升降调读指针（`rate == 1 && pitch == 0` 时为 `None`，走原速直读）。
-    stretch: Option<Box<Stretcher>>,
+    pub(crate) stretch: Option<Box<Stretcher>>,
     /// Scratch used by [`Player::adopt`]: which of the old player's readers to continue.
-    adopt_from: Option<usize>,
+    pub(crate) adopt_from: Option<usize>,
 }
 
 /// 节拍器咔哒声的时长（秒）。
@@ -424,7 +425,7 @@ const CLICK_SECONDS: f64 = 0.02;
 ///
 /// **与工程 BPM 解耦**：每过一个输出帧前进 `rate × source_ratio` 个源帧（`rate` 是片段自己的
 /// 参数，`source_ratio` 是素材率/工程率）——改工程速度**不会**改变这个比值，因此音频不变速变调。
-fn audio_cursor(clip: &ScheduledAudioClip, position: u64) -> f64 {
+pub(crate) fn audio_cursor(clip: &ScheduledAudioClip, position: u64) -> f64 {
     let offset = clip.offset_frames as f64;
     let end = (clip.offset_frames + clip.source_window_frames) as f64;
     if position <= clip.start_frame {
@@ -459,8 +460,16 @@ fn advance_audio_clip(playback: &mut AudioPlayback, position: u64) {
     }
 }
 
+/// Set a clip's read position for a jump of the playhead to `frame`.
+fn place_audio(playback: &mut AudioPlayback, frame: u64) {
+    playback.cursor = audio_cursor(&playback.clip, frame);
+    if let Some(stretch) = playback.stretch.as_mut() {
+        stretch.seek(frame.saturating_sub(playback.clip.start_frame));
+    }
+}
+
 /// `rate`/`pitch` 都缺省时返回 `None`（走直读，零开销）；否则建一个 WSOLA 读指针。
-fn make_stretcher(clip: &ScheduledAudioClip) -> Option<Box<Stretcher>> {
+pub(crate) fn make_stretcher(clip: &ScheduledAudioClip) -> Option<Box<Stretcher>> {
     let unity = (clip.rate - 1.0).abs() < 1e-9 && clip.pitch_semitones.abs() < 1e-9;
     if unity {
         return None;
@@ -500,30 +509,36 @@ fn lerp_frame(samples: &[f32], channels: usize, pos: f64) -> (f32, f32) {
     (l0 + (l1 - l0) * t, r0 + (r1 - r0) * t)
 }
 
-/// 往 `out`（交错立体声）的 `start` 帧处叠加一声节拍器咔哒：指数衰减正弦，重音更高更响。
-///
-/// 实时安全：纯乘加，不分配。
-fn add_click(out: &mut [f32], start: usize, len: usize, sr: f64, accent: bool) {
-    let freq = if accent { 1600.0 } else { 1000.0 };
-    let amp = if accent { 0.5 } else { 0.26 };
-    for i in 0..len {
-        let idx = (start + i) * 2;
-        if idx + 1 >= out.len() {
-            break;
+/// A metronome click that is sounding; it usually lasts longer than one block.
+#[derive(Clone, Copy)]
+struct Click {
+    age: usize,
+    accent: bool,
+}
+
+/// Add a metronome click to `out` (interleaved stereo): a decaying sine, higher and louder on the
+/// first beat of a bar. Returns what is left of it for the next block.
+fn add_click(out: &mut [f32], mut click: Click, len: usize, sr: f64) -> Option<Click> {
+    let (freq, amp) = if click.accent { (1600.0, 0.5) } else { (1000.0, 0.26) };
+    for frame in out.chunks_exact_mut(2) {
+        if click.age >= len {
+            return None;
         }
-        let t = i as f64 / sr;
+        let t = click.age as f64 / sr;
         let env = (-t / 0.006).exp();
         let s = (amp * env * (std::f64::consts::TAU * freq * t).sin()) as f32;
-        out[idx] += s;
-        out[idx + 1] += s;
+        frame[0] += s;
+        frame[1] += s;
+        click.age += 1;
     }
+    Some(click)
 }
 
 /// 把一条音频片段按帧**相加**进 `left/right`。
 ///
 /// 调用点在「乐器之后、效果链之前」：于是音频片段与 MIDI 一样经过轨道效果链、轨道
 /// 增益/声像与 master 增益。实时安全：只做乘加与游标推进，不分配。
-fn mix_audio_clip(
+pub(crate) fn mix_audio_clip(
     playback: &mut AudioPlayback,
     block_start: u64,
     frames: usize,
@@ -684,11 +699,11 @@ impl StereoDelayLine {
 }
 
 /// One bit per pitch, per MIDI channel.
-type NoteBits = [u128; 16];
+pub(crate) type NoteBits = [u128; 16];
 
 /// Keep `held` in step with a note event that is about to reach the instrument.
 #[inline]
-fn track_held(held: &mut NoteBits, channel: u8, event: &MidiEvent) {
+pub(crate) fn track_held(held: &mut NoteBits, channel: u8, event: &MidiEvent) {
     let slot = &mut held[(channel & 0x0F) as usize];
     match *event {
         MidiEvent::NoteOn { note, velocity } if velocity > 0 => *slot |= 1u128 << (note & 0x7F),
@@ -701,7 +716,7 @@ fn track_held(held: &mut NoteBits, channel: u8, event: &MidiEvent) {
 
 /// Move every held note into `release`, so the next block ends them.
 #[inline]
-fn release_held(held: &mut NoteBits, release: &mut NoteBits) {
+pub(crate) fn release_held(held: &mut NoteBits, release: &mut NoteBits) {
     for (h, r) in held.iter_mut().zip(release.iter_mut()) {
         *r |= std::mem::take(h);
     }
@@ -709,7 +724,7 @@ fn release_held(held: &mut NoteBits, release: &mut NoteBits) {
 
 /// Queue a note-off for every pitch in `release`. Pitches that do not fit stay queued for the
 /// next block, so a note can end late but never hang.
-fn drain_release(release: &mut NoteBits, out: &mut Vec<TimedMidiEvent>, frame: u32) {
+pub(crate) fn drain_release(release: &mut NoteBits, out: &mut Vec<TimedMidiEvent>, frame: u32) {
     for (channel, bits) in release.iter_mut().enumerate() {
         while *bits != 0 {
             if out.len() >= out.capacity() {
@@ -749,6 +764,8 @@ struct TrackVoice {
     has_pitch: bool,
     /// 音频片段（构造时定长；播放时只推进游标）。
     audio: Vec<AudioPlayback>,
+    /// Session View clips; while one is launched the arrangement of this track is silent.
+    launch: LaunchVoice,
     /// 自动化车道（可实时更新）。
     lanes: Vec<ScheduledLane>,
     /// 发送（目标为轨道下标；可实时更新）。
@@ -848,8 +865,12 @@ fn adopt_static_values(new: &mut TrackVoice, old: &TrackVoice) {
 
 /// Same clip reading the same material the same way: its read position can carry on untouched.
 fn same_audio(a: &ScheduledAudioClip, b: &ScheduledAudioClip) -> bool {
+    a.start_frame == b.start_frame && same_material(a, b)
+}
+
+/// Same samples read the same way, wherever the clip sits.
+pub(crate) fn same_material(a: &ScheduledAudioClip, b: &ScheduledAudioClip) -> bool {
     Arc::ptr_eq(&a.audio, &b.audio)
-        && a.start_frame == b.start_frame
         && a.offset_frames == b.offset_frames
         && a.source_window_frames == b.source_window_frames
         && a.rate == b.rate
@@ -862,7 +883,7 @@ fn fill_chase_for(track: &mut TrackVoice, frame: u64) {
     track.chase.clear();
     // 不可听的轨道不补发：它的声部本来就要被收掉，补发了也听不到，
     // 反而会在解除静音时冒出一个过时的音。
-    if !track.audible || track.spans.is_empty() {
+    if !track.audible || track.launch.engaged() || track.spans.is_empty() {
         return;
     }
     // 起点严格早于播放头的跨度，最后一个候选的下标。
@@ -895,7 +916,7 @@ fn fill_chase_for(track: &mut TrackVoice, frame: u64) {
 }
 
 /// Whether a note is sounding at `frame` according to the span table.
-fn sounding_at(spans: &[NoteSpan], max_end: &[u64], frame: u64, channel: u8, note: u8) -> bool {
+pub(crate) fn sounding_at(spans: &[NoteSpan], max_end: &[u64], frame: u64, channel: u8, note: u8) -> bool {
     let mut index = spans.partition_point(|span| span.start_frame < frame);
     let mut scanned = 0usize;
     while index > 0 && scanned < CHASE_SCAN_LIMIT {
@@ -910,6 +931,38 @@ fn sounding_at(spans: &[NoteSpan], max_end: &[u64], frame: u64, channel: u8, not
         }
     }
     false
+}
+
+/// Replace events the instrument cannot interpret with the nearest thing it can.
+fn adapt_events(
+    events: &mut Vec<ScheduledMidi>,
+    spans: &[PitchSpan],
+    map: &TempoMap,
+    rate: f64,
+    capabilities: &ai_daw_plugin_api::PluginCapabilities,
+) {
+    if !capabilities.per_note_volume() {
+        fold_note_volume(events);
+    }
+    // 音高表达：插件支持逐音（VST3 Tuning / 内置合成器）就保留 `NotePitch`；
+    // 否则按通道折叠成弯音。折叠在控制侧一次完成，实时路径不再变换。
+    if !capabilities.per_note_pitch() && !spans.is_empty() {
+        fold_note_pitch(events, spans, map, rate);
+    }
+    // 复音压力：插件不支持时退化成通道压力（同通道取最大），两者都不支持就丢弃。
+    if !capabilities.poly_pressure {
+        if capabilities.channel_pressure {
+            fold_poly_pressure(events);
+        } else {
+            events.retain(|e| !matches!(e.event, MidiEvent::PolyPressure { .. }));
+        }
+    }
+    if !capabilities.channel_pressure {
+        events.retain(|e| !matches!(e.event, MidiEvent::ChannelPressure { .. }));
+    }
+    if !capabilities.program_change {
+        events.retain(|e| !matches!(e.event, MidiEvent::ProgramChange { .. }));
+    }
 }
 
 /// 实时安全的逐块播放器：构造后 `process_block` 不再分配内存。
@@ -937,6 +990,7 @@ pub struct Player {
     metronome: bool,
     /// 下一个要打点的整数拍（节拍器用）。
     next_beat: i64,
+    click: Option<Click>,
     master_gain_db: f32,
     master_pan: f32,
     master_left: f32,
@@ -1118,28 +1172,18 @@ impl Player {
                 .as_ref()
                 .map(|p| p.descriptor().capabilities)
                 .unwrap_or_default();
-            if !capabilities.per_note_volume() {
-                fold_note_volume(&mut events);
-            }
-            // 音高表达：插件支持逐音（VST3 Tuning / 内置合成器）就保留 `NotePitch`；
-            // 否则按通道折叠成弯音。折叠在控制侧一次完成，实时路径不再变换。
-            if !capabilities.per_note_pitch() && !st.pitch_spans.is_empty() {
-                fold_note_pitch(&mut events, &st.pitch_spans, &tempo_map, sample_rate);
-            }
-            // 复音压力：插件不支持时退化成通道压力（同通道取最大），两者都不支持就丢弃。
-            if !capabilities.poly_pressure {
-                if capabilities.channel_pressure {
-                    fold_poly_pressure(&mut events);
-                } else {
-                    events.retain(|e| !matches!(e.event, MidiEvent::PolyPressure { .. }));
-                }
-            }
-            if !capabilities.channel_pressure {
-                events.retain(|e| !matches!(e.event, MidiEvent::ChannelPressure { .. }));
-            }
-            if !capabilities.program_change {
-                events.retain(|e| !matches!(e.event, MidiEvent::ProgramChange { .. }));
-            }
+            adapt_events(&mut events, &st.pitch_spans, &tempo_map, sample_rate, &capabilities);
+            let launch = LaunchVoice::new(
+                st.launch_clips
+                    .iter()
+                    .map(|clip| {
+                        let mut events = clip.events.clone();
+                        let (map, rate) = tick_clock();
+                        adapt_events(&mut events, &clip.pitch_spans, &map, rate, &capabilities);
+                        LaunchClip::new(clip, events)
+                    })
+                    .collect(),
+            );
             // 效果链：只收「效果」类插件。缺失或类型不符的条目**用占位顶住**，不能丢——
             // `fx<i>` 自动化按**声明链下标**寻址，跳过任何一个都会让后面的下标前移。占位是
             // 透传的，等于「这条不在链上」，但下标仍然对齐声明链。
@@ -1235,9 +1279,10 @@ impl Player {
             // 音符跨度表：把定帧事件表里的 NoteOn / NoteOff 配对出来（控制侧一次算完），
             // 回卷 / 定位时据此补发「跨过播放头」的音。事件已按帧排序，配对按 LIFO 即可。
             let (spans, span_max_end) = note_spans(&events);
-            let has_pitch = events.iter().any(|e| {
-                matches!(e.event, MidiEvent::PitchBend { .. } | MidiEvent::NotePitch { .. })
-            });
+            let has_pitch = launch.has_pitch()
+                || events.iter().any(|e| {
+                    matches!(e.event, MidiEvent::PitchBend { .. } | MidiEvent::NotePitch { .. })
+                });
             tracks.push(TrackVoice {
                 track_id: st.track_id,
                 plugin,
@@ -1251,6 +1296,7 @@ impl Player {
                 release: [0; 16],
                 has_pitch,
                 audio,
+                launch,
                 lanes,
                 sends: st.sends.clone(),
                 output: st.output,
@@ -1336,6 +1382,9 @@ impl Player {
                 _ => master_key_buf.push(None),
             }
         }
+        // A block can hold several passes of a short clip; anything beyond this is delayed, not lost.
+        let max_launch_events =
+            tracks.iter().map(|t| t.launch.max_events()).max().unwrap_or(0).min(4096) * 2 + 64;
         let track_count = tracks.len();
         let plugin_count = tracks.iter().map(|t| 1 + t.effects.len()).sum::<usize>()
             + master_effects.len();
@@ -1408,6 +1457,7 @@ impl Player {
             loop_end: 0,
             metronome: false,
             next_beat: 0,
+            click: None,
             master_gain_db: master.gain_db,
             master_pan: master.pan,
             master_left: 1.0,
@@ -1427,7 +1477,8 @@ impl Player {
                     + 16
                     + 160
                     + CHASE_CAPACITY
-                    + RELEASE_CAPACITY,
+                    + RELEASE_CAPACITY
+                    + max_launch_events,
             ),
             audition: Vec::with_capacity(AUDITION_CAPACITY),
             yield_sink,
@@ -1487,6 +1538,9 @@ impl Player {
                 return end;
             }
         }
+        if self.tracks.iter().any(|t| t.launch.active()) {
+            return 0;
+        }
         self.end_frame
     }
 
@@ -1514,6 +1568,20 @@ impl Player {
         self.end_frame
     }
 
+    fn clock(&self) -> Clock<'_> {
+        Clock { map: &self.tempo_map, sample_rate: self.sample_rate }
+    }
+
+    /// Set the playhead. Launched clips keep playing where they are.
+    fn move_to(&mut self, frame: u64) {
+        let clock = self.clock();
+        let jump = clock.beat(frame) - clock.beat(self.position);
+        self.position = frame;
+        for track in self.tracks.iter_mut() {
+            track.launch.shift(jump);
+        }
+    }
+
     /// 重算节拍器的「下一个要打点的拍」：从播放头所在 / 之后的下一个整数拍开始。
     fn reset_next_beat(&mut self) {
         let beat = self
@@ -1529,7 +1597,7 @@ impl Player {
     /// 「过去」了——事件游标只保留 `frame >= 新位置` 的事件，而这些音在循环回卷之后
     /// **每一圈**都不会再响（听感就是「循环之后开头的第一个音消失」）。
     pub fn seek(&mut self, frame: u64) {
-        self.position = frame;
+        self.move_to(frame);
         self.tempo_cursor = self
             .tempo_points
             .partition_point(|(f, _)| *f <= frame)
@@ -1554,10 +1622,7 @@ impl Player {
             track.chase.clear();
             // 音频片段的游标同样要跟着播放头重算，否则定位后片段会错位。
             for playback in track.audio.iter_mut() {
-                playback.cursor = audio_cursor(&playback.clip, frame);
-                if let Some(st) = playback.stretch.as_mut() {
-                    st.seek(frame.saturating_sub(playback.clip.start_frame));
-                }
+                place_audio(playback, frame);
             }
         }
         for d in self.key_pdc.iter_mut() {
@@ -1573,7 +1638,7 @@ impl Player {
     /// tails and delays dead on every pass of a loop. Here held notes get a normal note-off, the
     /// delay-compensation lines keep their contents and effects never notice the wrap.
     pub fn wrap_to(&mut self, frame: u64) {
-        self.position = frame;
+        self.move_to(frame);
         self.tempo_cursor = self
             .tempo_points
             .partition_point(|(f, _)| *f <= frame)
@@ -1581,13 +1646,12 @@ impl Player {
         self.reset_next_beat();
         for track in self.tracks.iter_mut() {
             track.cursor = track.events.partition_point(|e| e.frame < frame);
-            release_held(&mut track.held, &mut track.release);
-            track.pitch_dirty |= track.has_pitch;
+            if !track.launch.engaged() {
+                release_held(&mut track.held, &mut track.release);
+                track.pitch_dirty |= track.has_pitch;
+            }
             for playback in track.audio.iter_mut() {
-                playback.cursor = audio_cursor(&playback.clip, frame);
-                if let Some(st) = playback.stretch.as_mut() {
-                    st.seek(frame.saturating_sub(playback.clip.start_frame));
-                }
+                place_audio(playback, frame);
             }
         }
         self.fill_chase();
@@ -1644,6 +1708,7 @@ impl Player {
     }
 
     /// Latencies measured when this (now retired) player handed its instances over.
+    #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
     pub(crate) fn latency_report(&self) -> &[LatencyReport] {
         &self.latency_report
     }
@@ -1658,18 +1723,29 @@ impl Player {
     /// Audio thread only. Does not allocate or free: whatever is left over stays inside `old`,
     /// which the caller sends back to the control thread to be dropped.
     pub fn adopt(&mut self, old: &mut Player) {
-        let frame = old.position;
+        // A tempo change moves every beat to another frame: stay on the same beat.
+        let same_map = self.tempo_map == old.tempo_map;
+        let translate = |at: u64| {
+            if same_map {
+                at
+            } else {
+                self.clock().frame(old.clock().beat(at)).max(0) as u64
+            }
+        };
+        let frame = translate(old.position);
+        let (loop_start, loop_end) = (translate(old.loop_start), translate(old.loop_end));
         self.position = frame;
         self.playing = old.playing;
         self.looping = old.looping;
-        self.loop_start = old.loop_start;
-        self.loop_end = old.loop_end;
+        self.loop_start = loop_start;
+        self.loop_end = loop_end;
         self.metronome = old.metronome;
         self.tempo_cursor = self
             .tempo_points
             .partition_point(|(f, _)| *f <= frame)
             .saturating_sub(1);
         self.reset_next_beat();
+        self.click = old.click;
         self.cur_master_left = old.cur_master_left;
         self.cur_master_right = old.cur_master_right;
         for item in old.audition.drain(..) {
@@ -1678,6 +1754,7 @@ impl Player {
             }
         }
         old.latency_report.clear();
+        let clock = Clock { map: &self.tempo_map, sample_rate: self.sample_rate };
 
         for (index, voice) in self.tracks.iter_mut().enumerate() {
             voice.cursor = voice.events.partition_point(|e| e.frame < frame);
@@ -1697,10 +1774,7 @@ impl Player {
                     // The reader itself moves below, once `previous` can be borrowed mutably.
                     Some(i) => playback.adopt_from = Some(i),
                     None => {
-                        playback.cursor = audio_cursor(&playback.clip, frame);
-                        if let Some(st) = playback.stretch.as_mut() {
-                            st.seek(frame.saturating_sub(playback.clip.start_frame));
-                        }
+                        place_audio(playback, frame);
                     }
                 }
             }
@@ -1738,6 +1812,7 @@ impl Player {
                 }
             }
             adopt_static_values(voice, previous);
+            voice.launch.adopt(&mut previous.launch, clock, frame);
 
             voice.cur_left_gain = previous.cur_left_gain;
             voice.cur_right_gain = previous.cur_right_gain;
@@ -1765,7 +1840,12 @@ impl Player {
                         let note = bits.trailing_zeros() as u8;
                         bits &= bits - 1;
                         let bit = 1u128 << note;
-                        if sounding_at(&voice.spans, &voice.span_max_end, frame, channel, note) {
+                        let sounds = if voice.launch.engaged() {
+                            voice.launch.sounds(clock, frame, channel, note)
+                        } else {
+                            sounding_at(&voice.spans, &voice.span_max_end, frame, channel, note)
+                        };
+                        if sounds {
                             voice.held[channel as usize] |= bit;
                         } else {
                             voice.release[channel as usize] |= bit;
@@ -1823,7 +1903,7 @@ impl Player {
     /// Start the notes under the playhead on instruments that were just loaded.
     fn chase_new_instruments(&mut self, old: &Player, frame: u64) {
         for voice in self.tracks.iter_mut() {
-            if voice.plugin.is_none() || !voice.audible {
+            if voice.plugin.is_none() || !voice.audible || voice.launch.engaged() {
                 continue;
             }
             let handed_over = old
@@ -2038,6 +2118,7 @@ impl Player {
             fx.reset();
         }
         self.audition.clear();
+        self.click = None;
     }
 
     /// 应用一条传输命令。
@@ -2068,6 +2149,44 @@ impl Player {
                 self.playing = false;
                 self.seek(0);
                 self.silence();
+                for track in self.tracks.iter_mut() {
+                    track.launch.rewind();
+                }
+            }
+            TransportCommand::LaunchStage { track, clip } => {
+                for voice in self.tracks.iter_mut().filter(|v| v.track_id == track) {
+                    voice.launch.stage(clip);
+                }
+            }
+            TransportCommand::LaunchCommit { quantize } => {
+                let now = self.clock().beat(self.position);
+                let mut beat = now;
+                if self.playing {
+                    beat = self.clock().next_grid(now, quantize);
+                } else if self.tracks.iter().any(|t| t.launch.stages_a_clip()) {
+                    self.playing = true;
+                } else {
+                    for voice in self.tracks.iter_mut() {
+                        voice.launch.stop_staged();
+                    }
+                }
+                for voice in self.tracks.iter_mut() {
+                    voice.launch.commit(beat);
+                }
+            }
+            TransportCommand::BackToArrangement { track } => {
+                let position = self.position;
+                for voice in self.tracks.iter_mut() {
+                    if track.is_some_and(|id| id != voice.track_id) || !voice.launch.disengage() {
+                        continue;
+                    }
+                    release_held(&mut voice.held, &mut voice.release);
+                    voice.pitch_dirty |= voice.has_pitch;
+                    for playback in voice.audio.iter_mut() {
+                        place_audio(playback, position);
+                    }
+                    fill_chase_for(voice, position);
+                }
             }
             TransportCommand::Seek { frame } => self.seek(frame),
             TransportCommand::SetTrackMix {
@@ -2409,8 +2528,11 @@ impl Player {
             master_effects,
             master_enabled,
             master_key_buf,
+            tempo_map,
+            sample_rate,
             ..
         } = self;
+        let clock = Clock { map: tempo_map, sample_rate: *sample_rate };
 
         // 立体声长度：总线输入缓冲按它切片。
         let stereo = frames * 2;
@@ -2545,12 +2667,16 @@ impl Player {
                     }
                 }
             }
+            let mut arrangement_frames = frames;
             if playing {
+                // Launched clips silence the arrangement from the frame they start on.
+                arrangement_frames = track.launch.takeover(clock, block_start, frames);
+                let arrangement_end = block_start + arrangement_frames as u64;
                 while let Some(ev) = track.events.get(track.cursor).copied() {
                     if ev.frame >= block_end {
                         break;
                     }
-                    if ev.frame >= block_start {
+                    if ev.frame >= block_start && ev.frame < arrangement_end {
                         if track.audible {
                             track_held(&mut track.held, ev.channel, &ev.event);
                         }
@@ -2562,7 +2688,20 @@ impl Player {
                     }
                     track.cursor += 1;
                 }
+                track.launch.render(
+                    clock,
+                    block_start,
+                    frames,
+                    &mut Notes {
+                        out: scratch_events,
+                        held: &mut track.held,
+                        release: &mut track.release,
+                        audible: track.audible,
+                        has_pitch: track.has_pitch,
+                    },
+                );
             }
+            track.launch.publish(meter, track.meter_slot, block_beats);
 
             // 试听音（界面上的键盘）与传输无关：停了也能弹。
             for (id, event) in audition.iter() {
@@ -2586,9 +2725,12 @@ impl Player {
                 // 不该把它从时间轴上摘下来。否则解除静音时片段从冻结处接着放，与正在播放的
                 // 其它片段错位（回归：`muting_or_soloing_mid_playback_keeps_audio_clips_on_the_timeline`）。
                 if playing {
-                    for playback in track.audio.iter_mut() {
-                        advance_audio_clip(playback, block_end);
+                    if arrangement_frames > 0 {
+                        for playback in track.audio.iter_mut() {
+                            advance_audio_clip(playback, block_end);
+                        }
                     }
+                    track.launch.mix(None);
                 }
                 continue;
             }
@@ -2622,9 +2764,11 @@ impl Player {
             // 音频片段是**时间轴内容**：暂停时不出声（与「插件仍然跑、好让界面键盘与尾音能发声」
             // 不同——音频片段没有这种需求）。
             if playing {
+                let n = arrangement_frames;
                 for playback in track.audio.iter_mut() {
-                    mix_audio_clip(playback, block_start, frames, left, right);
+                    mix_faded(playback, block_start, &mut left[..n], &mut right[..n], false, n < frames);
                 }
+                track.launch.mix(Some((&mut *left, &mut *right)));
             }
             // 效果链：输入就是上一级的输出（就地处理）。效果器不收 MIDI 事件。
             // 旁通的槽位直接跳过（实例与状态保留），接侧链的槽位把键缓冲递给它。
@@ -2831,6 +2975,9 @@ impl Player {
         if self.metronome && playing {
             let sr = self.sample_rate;
             let click_len = (CLICK_SECONDS * sr) as usize;
+            if let Some(click) = self.click.take() {
+                self.click = add_click(out, click, click_len, sr);
+            }
             let last_beat = self.tempo_map.seconds_to_beats(block_end as f64 / sr);
             while (self.next_beat as f64) <= last_beat + 1e-9 {
                 let frame =
@@ -2842,7 +2989,8 @@ impl Player {
                     .max(block_start as i64)
                     .saturating_sub(block_start as i64) as usize;
                 let num = self.tempo_map.meter_at(self.next_beat as f64).0.max(1) as i64;
-                add_click(out, off, click_len, sr, self.next_beat.rem_euclid(num) == 0);
+                let click = Click { age: 0, accent: self.next_beat.rem_euclid(num) == 0 };
+                self.click = add_click(&mut out[off * 2..], click, click_len, sr);
                 self.next_beat += 1;
             }
         }

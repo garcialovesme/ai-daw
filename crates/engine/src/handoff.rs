@@ -101,6 +101,7 @@ impl ParamBook {
     }
 }
 
+#[cfg_attr(not(feature = "realtime"), allow(dead_code))]
 impl InstanceManifest {
     /// Stand-ins for every live instance, in the shape the player constructor already accepts.
     pub(crate) fn stand_ins(&self) -> ReusableInstances {

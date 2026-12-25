@@ -121,7 +121,7 @@ export function useRouting(trackId: () => number) {
 
   /** The device whose sidechain takes the output of this track, if that is all it feeds. */
   const keyed = computed(() => {
-    if (kind.value !== "audio" || !routing.value.sends_only) return null;
+    if (!sendsAudio.value || !routing.value.sends_only) return null;
     for (const t of store.project?.tracks ?? []) {
       const index = t.effects.findIndex((fx) => fx.sidechain?.track === track.value?.id);
       if (index >= 0) return { track: t.id, index };

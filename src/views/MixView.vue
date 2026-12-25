@@ -102,6 +102,10 @@ const strips = computed<Strip[]>(() => [
 
 const anySolo = computed(() => tracks.value.some((t) => t.mixer.solo));
 
+function isArmed(s: Strip): boolean {
+  return tracks.value.find((t) => t.id === s.id)?.routing?.armed === true;
+}
+
 /** 被独奏压掉的轨道：视觉上变暗，与听感一致。 */
 function dimmed(s: Strip): boolean {
   return anySolo.value && !s.master && !s.mix.solo && !s.mix.mute;
@@ -326,6 +330,17 @@ onUnmounted(() => meters.stop());
               @click="toggleSolo(s)"
             >
               S
+            </button>
+          </Tooltip>
+          <Tooltip :text="i18n.t(isArmed(s) ? 'tracks.disarm' : 'tracks.arm')">
+            <button
+              class="mini arm"
+              :class="{ on: isArmed(s) }"
+              :aria-pressed="isArmed(s)"
+              :aria-label="i18n.t('tracks.armNamed', { name: stripName(s) })"
+              @click="store.toggleArmed(s.id, $event.ctrlKey || $event.metaKey)"
+            >
+              ●
             </button>
           </Tooltip>
         </div>
@@ -670,6 +685,9 @@ onUnmounted(() => meters.stop());
   align-self: center;
   margin: 0 12px;
   color: rgb(var(--md-on-surface-muted));
+}
+.mini.arm:not(.on) {
+  color: rgb(var(--md-error));
 }
 .strip-io {
   padding: 0 0 4px;

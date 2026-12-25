@@ -56,6 +56,7 @@ const groups = computed<Group[]>(() => [
       { keys: [mod, shift, "S"], labelKey: "shortcuts.saveAs" },
       { keys: [mod, "B"], labelKey: "shortcuts.toggleTracks" },
       { keys: [mod, alt, "B"], labelKey: "shortcuts.toggleBrowser" },
+      { keys: [mod, alt, "I"], labelKey: "routing.title" },
       { keys: [mod, alt, "L"], labelKey: "shortcuts.toggleDevices" },
       { keys: ["Shift", "Tab"], labelKey: "shortcuts.toggleClipView" },
     ],

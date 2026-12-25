@@ -706,7 +706,7 @@ function onKey(e: KeyboardEvent): void {
 }
 /* The same height in every column keeps the rows above in line. */
 .in-out {
-  height: 135px;
+  height: 144px;
   border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.4);
 }
 .tool svg {
@@ -722,7 +722,7 @@ function onKey(e: KeyboardEvent): void {
   align-items: stretch;
   gap: 2px;
   overflow: auto;
-  scroll-padding: 34px 150px 345px 0;
+  scroll-padding: 34px 150px 354px 0;
 }
 .column {
   flex: 0 0 122px;

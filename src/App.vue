@@ -826,7 +826,7 @@ onUnmounted(() => {
           :agent-tracks="aiTracks"
           :reserve-bottom="layout.arrangeBottomInset"
           :in-out="showInOut"
-          :style="{ width: `${layout.trackWidth + (showInOut ? 200 : 0)}px`, flex: '0 0 auto' }"
+          :style="{ width: `${layout.trackWidth + (showInOut ? 240 : 0)}px`, flex: '0 0 auto' }"
         />
         <PanelResizer v-if="showTrackList" side="left" @resize="onResizeLeft" />
       </template>

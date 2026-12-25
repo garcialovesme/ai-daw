@@ -199,6 +199,9 @@ button:focus-visible {
 .wide .pick {
   flex: 1;
 }
+.wide .pick.idle {
+  display: none;
+}
 .wide .label {
   margin: 0;
   overflow: hidden;

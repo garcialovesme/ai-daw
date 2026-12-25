@@ -14,6 +14,9 @@ import {
   BUILTIN_PARAMS,
   BUILTIN_PLUGINS,
   canonicalPluginId,
+  SYNTH_ID,
+  SYNTH_PARAM_LABELS,
+  SYNTH_VALUE_LABELS,
   type ParamSpec,
   type PluginInfo,
 } from "@/data/plugins";
@@ -42,6 +45,23 @@ import type {
 function localize(p: PluginInfo): PluginInfo {
   const { t } = useI18n();
   return p.builtin ? { ...p, name: t(p.name), note: t(p.note), category: t(p.category) } : p;
+}
+
+/** Names of the built-in parameters in the current language; the tables hold them in Chinese. */
+function localizeParams(pluginId: string, specs: ParamSpec[]): ParamSpec[] {
+  const { t } = useI18n();
+  if (pluginId === SYNTH_ID) {
+    return specs.map((p) => ({
+      ...p,
+      name: t(SYNTH_PARAM_LABELS[p.id] ?? p.name),
+      valueLabels: SYNTH_VALUE_LABELS[p.id]?.map((key) => t(key)),
+    }));
+  }
+  return specs.map((p) => {
+    const key = `param.name.${p.id}`;
+    const name = t(key);
+    return name === key ? p : { ...p, name };
+  });
 }
 
 /** 外部插件条目的展示分类（i18n key）。 */
@@ -161,10 +181,17 @@ export const usePluginsStore = defineStore("plugins", () => {
     return info(pluginId)?.name ?? pluginId;
   }
 
+  const builtinParams = computed(() =>
+    Object.fromEntries(
+      Object.entries(BUILTIN_PARAMS).map(([id, specs]) => [id, localizeParams(id, specs)]),
+    ),
+  );
+
   /** 参数表（同步；外部插件可能还没加载完，此时为空数组）。 */
   function paramsOf(pluginId: string | undefined | null): ParamSpec[] {
     if (!pluginId) return [];
-    return params[canonicalPluginId(pluginId)] ?? [];
+    const id = canonicalPluginId(pluginId);
+    return builtinParams.value[id] ?? params[id] ?? [];
   }
 
   /** 确保某个插件的参数表已加载（外部插件会向后端要一次，并发请求复用同一个 Promise）。 */

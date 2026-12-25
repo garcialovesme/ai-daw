@@ -193,6 +193,14 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
         let solo: bool = take(&args, "solo")?;        let out = crate::commands::monitor_track_mix(app.state::<Arc<AppState>>(), track, gain_db, pan, mute, solo);
         plain(out)
     },
+    "monitor_param" => |app, args| {
+        let track: u64 = take(&args, "track")?;
+        let effect: Option<usize> = take(&args, "effect")?;
+        let param: String = take(&args, "param")?;
+        let value: f32 = take(&args, "value")?;
+        let out = crate::commands::monitor_param(app.state::<Arc<AppState>>(), track, effect, param, value);
+        plain(out)
+    },
     "ops_revert_to" => |app, args| {
         let id: u64 = take(&args, "id")?;        let out = crate::commands::ops_revert_to(app.clone(), app.state::<Arc<AppState>>(), id);
         value(out)
@@ -992,6 +1000,7 @@ pub const NAMES: &[&str] = &[
     "model_resolve_url",
     "model_reveal",
     "model_save_hf_token",
+    "monitor_param",
     "monitor_track_mix",
     "open_effect_plugin_window",
     "open_effect_window",

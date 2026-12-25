@@ -102,6 +102,11 @@ interface Persisted {
   showInspector: boolean;
   trackWidth: number;
   inspectorWidth: number;
+  /** The browser on the left: sounds, effects, plug-ins, samples. */
+  showBrowser: boolean;
+  browserWidth: number;
+  /** The device chain of the selected track along the bottom. */
+  showDevices: boolean;
   tabs: PaneId[];
   activeTab: PaneId;
   tool: Tool;
@@ -254,7 +259,11 @@ function clampLaneHeight(value: number): number {
 export const useLayoutStore = defineStore("layout", () => {
   const saved = load();
   const showTrackHeaders = ref(saved.showTrackHeaders ?? true);
-  const showInspector = ref(saved.showInspector ?? true);
+  // The devices along the bottom cover what is needed most; the panel opens on demand.
+  const showInspector = ref(saved.showInspector ?? false);
+  const showBrowser = ref(saved.showBrowser ?? true);
+  const browserWidth = ref(saved.browserWidth ?? 230);
+  const showDevices = ref(saved.showDevices ?? true);
   const trackWidth = ref(saved.trackWidth ?? 220);
   // 榛樿缁欏涓€鐐癸細澶嶆潅鎻掍欢锛堝ぇ閲忓弬鏁?/ 灏嗘潵鐨勫師鐢熺晫闈級闇€瑕佸湴鏂广€?
   const inspectorWidth = ref(saved.inspectorWidth ?? 380);
@@ -350,6 +359,9 @@ export const useLayoutStore = defineStore("layout", () => {
       showInspector,
       trackWidth,
       inspectorWidth,
+      showBrowser,
+      browserWidth,
+      showDevices,
       tabs,
       activeTab,
       tool,
@@ -375,6 +387,9 @@ export const useLayoutStore = defineStore("layout", () => {
           showInspector: showInspector.value,
           trackWidth: trackWidth.value,
           inspectorWidth: inspectorWidth.value,
+          showBrowser: showBrowser.value,
+          browserWidth: browserWidth.value,
+          showDevices: showDevices.value,
           tabs: tabs.value,
           activeTab: activeTab.value,
           tool: tool.value,
@@ -446,7 +461,9 @@ export const useLayoutStore = defineStore("layout", () => {
 
   /** 鍙充晶闈㈡澘鐨勫搴︿笂闄愶細鎵ｆ帀宸︿晶鍚庯紝鍓╀綑鍖哄煙鐨?2/3銆?*/
   function maxInspectorWidth(): number {
-    const used = showTrackHeaders.value ? trackWidth.value : 0;
+    const used =
+      (showTrackHeaders.value ? trackWidth.value : 0) +
+      (showBrowser.value ? browserWidth.value : 0);
     return Math.max(MIN_INSPECTOR_WIDTH, Math.round((viewportWidth() - used) * MAX_INSPECTOR_RATIO));
   }
 
@@ -465,6 +482,10 @@ export const useLayoutStore = defineStore("layout", () => {
     trackWidth.value = clampTrackWidth(trackWidth.value + delta);
     // 宸︿晶鍙樺浼氭尋鍘嬪彸渚у彲鐢ㄧ┖闂达紝椤烘墜鎶婂彸渚т篃澶逛竴涓嬨€?
     inspectorWidth.value = clampInspectorWidth(inspectorWidth.value);
+  }
+
+  function resizeBrowser(delta: number): void {
+    browserWidth.value = Math.min(420, Math.max(170, Math.round(browserWidth.value + delta)));
   }
 
   /** 鎷栨嫿鍙充晶鍒嗛殧绾匡細`delta` 涓烘琛ㄧず鍙樺銆?*/
@@ -521,6 +542,10 @@ export const useLayoutStore = defineStore("layout", () => {
     showInspector,
     trackWidth,
     inspectorWidth,
+    showBrowser,
+    browserWidth,
+    showDevices,
+    resizeBrowser,
     tabs,
     activeTab,
     tool,

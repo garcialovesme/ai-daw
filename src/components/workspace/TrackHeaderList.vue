@@ -130,11 +130,12 @@ onMounted(() => {
       </Tooltip>
     </header>
 
-    <ul ref="listEl" class="heads-list" @scroll="onScroll">
+    <ul ref="listEl" class="heads-list" data-drop-track @scroll="onScroll">
       <li
         v-for="(track, ti) in store.project?.tracks ?? []"
         :key="track.id"
         class="track-row"
+        :data-drop-track="track.id"
         :class="{
           selected: track.id === selection.trackId,
           dimmed: track.mixer.mute,

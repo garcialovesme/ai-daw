@@ -21,6 +21,7 @@ import PianoKeyboard from "@/components/common/PianoKeyboard.vue";
 import PresetBar from "@/components/common/PresetBar.vue";
 import {
   SYNTH_PARAM_LABELS as LABELS,
+  SYNTH_VALUE_LABELS,
   SYNTH_DEFAULTS,
   SYNTH_ID,
   SYNTH_PARAMS,
@@ -56,13 +57,6 @@ const { t } = useI18n();
 const SPECS: Record<string, ParamSpec> = Object.fromEntries(SYNTH_PARAMS.map((p) => [p.id, p]));
 
 /** 0/1 枚举参数在旋钮上的显示文字（旋钮仍然按 0/1 存）。 */
-const ENUM_TEXT: Record<string, Record<number, string>> = {
-  filterEnvMode: { 0: "synth.filterEnvMode.follow", 1: "synth.filterEnvMode.independent" },
-  lfoMode: { 0: "synth.lfoMode.global", 1: "synth.lfoMode.voice" },
-  pitchEnvDir: { 0: "synth.pitchEnvDir.down", 1: "synth.pitchEnvDir.up" },
-  oversample: { 0: "synth.oversample.off", 1: "synth.oversample.on" },
-};
-
 /** 拖动中的草稿：面板是受控的，没有草稿旋钮不会跟手。 */
 const drafts = ref<Record<string, number>>({});
 
@@ -95,7 +89,7 @@ watch(
 
 /** 旋钮的显示文本：按参数表的小数位与单位格式化。 */
 function display(id: string, value: number): string {
-  const enumKey = ENUM_TEXT[id]?.[Math.round(value)];
+  const enumKey = SYNTH_VALUE_LABELS[id]?.[Math.round(value)];
   if (enumKey) return t(enumKey);
   const spec = SPECS[id];
   if (!spec) return value.toFixed(2);

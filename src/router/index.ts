@@ -6,6 +6,8 @@ declare module "vue-router" {
   interface RouteMeta {
     /** The view lists the tracks itself, side by side: the track list on the left is not shown. */
     tracksAreColumns?: boolean;
+    /** The device chain of the selected track is shown below the view. */
+    devices?: boolean;
   }
 }
 
@@ -18,16 +20,21 @@ const router = createRouter({
       path: "/session",
       name: "session",
       component: () => import("@/views/SessionView.vue"),
-      meta: { tracksAreColumns: true },
+      meta: { tracksAreColumns: true, devices: true },
     },
-    { path: "/arrange", name: "arrange", component: () => import("@/views/ArrangeView.vue") },
+    {
+      path: "/arrange",
+      name: "arrange",
+      component: () => import("@/views/ArrangeView.vue"),
+      meta: { devices: true },
+    },
     { path: "/edit", name: "edit", component: () => import("@/views/EditView.vue") },
     { path: "/score", name: "score", component: () => import("@/views/ScoreView.vue") },
     {
       path: "/mix",
       name: "mix",
       component: () => import("@/views/MixView.vue"),
-      meta: { tracksAreColumns: true },
+      meta: { tracksAreColumns: true, devices: true },
     },
     { path: "/settings", name: "settings", component: () => import("@/views/SettingsView.vue") },
     // 内置合成器的独立窗口：由后端用 `index.html#/synth?track=N` 打开。

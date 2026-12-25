@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 应用外壳：顶栏、传输条，下面是 [左栏 | 工作区 | 右侧面板]。 */
+/** 应用外壳：顶栏、传输条，下面是 [浏览器 | 左栏 + 工作区，其下是设备链 | 右侧面板]。 */
 import TopBar from "./TopBar.vue";
 import TopProgressBar from "./TopProgressBar.vue";
 import TransportBar from "./TransportBar.vue";
@@ -51,13 +51,19 @@ const showWindowControls = isTauri() && (isWindows() || isLinux());
       <!-- 长任务进度条（导入 / 导出共用）：绝对定位，不占布局 -->
       <TopProgressBar v-bind="jobBar" />
 
-      <slot name="left" />
-      <main class="app-main">
-        <slot />
-        <DevDrawer />
-        <!-- 浮动工具岛：中栏右下角的鼠标模式 + 底部窗格开关 -->
-        <ToolDock />
-      </main>
+      <slot name="browser" />
+      <div class="app-centre">
+        <div class="app-work">
+          <slot name="left" />
+          <main class="app-main">
+            <slot />
+            <DevDrawer />
+            <!-- 浮动工具岛：中栏右下角的鼠标模式 + 底部窗格开关 -->
+            <ToolDock />
+          </main>
+        </div>
+        <slot name="devices" />
+      </div>
       <slot name="right" />
     </div>
   </div>
@@ -92,6 +98,17 @@ const showWindowControls = isTauri() && (isWindows() || isLinux());
   flex: 1;
   min-height: 0;
   min-width: 0;
+  display: flex;
+}
+.app-centre {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-work {
+  flex: 1;
+  min-height: 0;
   display: flex;
 }
 .app-main {

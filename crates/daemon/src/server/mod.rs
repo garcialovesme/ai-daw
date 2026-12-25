@@ -278,6 +278,35 @@ async fn rpc_handler(
             Err(err) => RpcError::Failed(format!("读取失败：{err}")).into_response(),
         };
     }
+    // Sample folders for the browser. A page only sees its own uploads, for the same reason as
+    // `read_import_file` above.
+    if cmd == "list_samples" {
+        #[derive(serde::Deserialize)]
+        struct Args {
+            #[serde(default)]
+            dir: String,
+        }
+        let parsed: Args = match serde_json::from_value(args) {
+            Ok(value) => value,
+            Err(err) => return RpcError::BadArgs(err.to_string()).into_response(),
+        };
+        let dir = if parsed.dir.is_empty() {
+            let uploads = state.daemon.config().data_dir.join("imports");
+            let _ = std::fs::create_dir_all(&uploads);
+            uploads
+        } else {
+            std::path::PathBuf::from(parsed.dir)
+        };
+        if let Err(reason) = ensure_data_scoped(&state, &dir.to_string_lossy()) {
+            return RpcError::Failed(reason).into_response();
+        }
+        let listed = tokio::task::spawn_blocking(move || crate::samples::list(&dir)).await;
+        return match listed {
+            Ok(Ok(folder)) => axum::Json(folder).into_response(),
+            Ok(Err(err)) => RpcError::Failed(err).into_response(),
+            Err(err) => RpcError::Failed(err.to_string()).into_response(),
+        };
+    }
     // 导入音频是异步的（解码要几秒），单独 await，不能塞进 spawn_blocking。
     if cmd == "import_audio" {
         let parsed: rpc::ImportAudioArgs = match serde_json::from_value(args) {

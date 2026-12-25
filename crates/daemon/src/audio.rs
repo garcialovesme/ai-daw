@@ -422,6 +422,28 @@ impl AudioEngine {
             }));
     }
 
+    /// Lets a parameter be heard while its knob is still being dragged. Nothing is written to the
+    /// project; letting go sends the real edit.
+    pub fn monitor_param(
+        &self,
+        track: TrackId,
+        effect: Option<usize>,
+        param: String,
+        value: f32,
+    ) {
+        if self.unavailable() {
+            return;
+        }
+        let _ = self
+            .tx
+            .send(AudioMessage::Command(TransportCommand::SetParam {
+                track,
+                effect,
+                param,
+                value,
+            }));
+    }
+
     /// 取最近 `points` 个采样，供界面画实时波形。
     pub fn scope_snapshot(&self, points: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; points.clamp(16, SCOPE_CAPACITY)];

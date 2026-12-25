@@ -70,6 +70,7 @@ import type {
   McpStatus,
   MeterSnapshot,
   MixerState,
+  SampleFolder,
   SessionCommand,
   ModelProgress,
   ModelSourcePreference,
@@ -772,6 +773,20 @@ export function monitorTrackMix(track: number, mix: MixerState): Promise<void> {
   });
 }
 
+/**
+ * Plays a parameter value without writing it to the project: what a knob sends while it turns.
+ * `effect` is the position in the effect chain, `null` for the instrument.
+ */
+export function monitorParam(
+  track: number,
+  effect: number | null,
+  param: string,
+  value: number,
+): Promise<void> {
+  if (mockEnabled() || !Number.isFinite(value)) return Promise.resolve();
+  return invoke<void>("monitor_param", { track, effect, param, value });
+}
+
 // ---------------------------------------------------------------------------
 // 历史
 // ---------------------------------------------------------------------------
@@ -968,6 +983,15 @@ export async function readImportFile(path: string): Promise<Uint8Array> {
   }
   const buffer = await invoke<ArrayBuffer>("read_import_file", { path });
   return new Uint8Array(buffer);
+}
+
+/**
+ * Subfolders and audio files of a folder. An empty path is the uploads folder of the server;
+ * a web page sees nothing outside of it.
+ */
+export function listSamples(dir: string): Promise<SampleFolder> {
+  if (mockEnabled()) return Promise.resolve(mockApi.listSamples(dir));
+  return invoke<SampleFolder>("list_samples", { dir });
 }
 
 /**

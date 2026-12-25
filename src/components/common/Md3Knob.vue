@@ -102,6 +102,8 @@ function set(value: number, commit = false): void {
 
 let lastY = 0;
 let moved = false;
+/** Where the pointer has turned the knob to, before rounding to a step. */
+let turned = 0;
 
 function onPointerDown(e: PointerEvent): void {
   if (props.disabled) return;
@@ -109,6 +111,7 @@ function onPointerDown(e: PointerEvent): void {
   dragging.value = true;
   moved = false;
   lastY = e.clientY;
+  turned = props.modelValue;
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -119,7 +122,8 @@ function onPointerMove(e: PointerEvent): void {
   moved = true;
   const span = props.max - props.min;
   const fast = e.shiftKey ? 0.2 : 1;
-  const next = props.modelValue + (dy / props.sensitivity) * span * fast;
+  turned = clamp(turned + (dy / props.sensitivity) * span * fast);
+  const next = turned;
   // 拖到两端时吸附，免得停在 0.9999。
   const snapped =
     Math.abs(next - props.min) < span * 0.01
@@ -208,7 +212,7 @@ function onKey(e: KeyboardEvent): void {
         :stroke-width="stroke * 0.5"
       />
     </svg>
-    <span class="label">{{ label }}</span>
+    <span class="label" :title="label">{{ label }}</span>
     <span v-if="display" class="value">{{ display }}</span>
   </div>
 </template>
@@ -258,6 +262,9 @@ svg {
 .label {
   font-size: 10px;
   letter-spacing: 0.2px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: rgb(var(--md-on-surface-variant));
   white-space: nowrap;
 }

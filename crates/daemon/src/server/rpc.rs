@@ -537,6 +537,7 @@ pub const COMMANDS: &[&str] = &[
     "transport_status",
     "mixer_meters",
     "read_import_file",
+    "list_samples",
     "import_project",
     "audio_waveform",
     "export_audio",

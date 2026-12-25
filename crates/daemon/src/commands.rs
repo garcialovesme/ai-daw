@@ -2525,6 +2525,21 @@ pub fn monitor_track_mix(
         .monitor_track_mix(TrackId(track), gain_db, pan, mute, solo);
 }
 
+/// Plays a parameter value without writing it to the project: what a knob sends while it is
+/// being dragged. `effect` is the position in the effect chain, `None` for the instrument.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn monitor_param(
+    state: State<'_, Arc<AppState>>,
+    track: u64,
+    effect: Option<usize>,
+    param: String,
+    value: f32,
+) {
+    state
+        .audio
+        .monitor_param(TrackId(track), effect, param, value);
+}
+
 // ---------------------------------------------------------------------------
 // 历史
 // ---------------------------------------------------------------------------
@@ -3126,6 +3141,17 @@ pub async fn read_import_file(path: String) -> Result<crate::tauri_api::ipc::Res
     crate::tauri_api::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         Ok(crate::tauri_api::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The subfolders and audio files of one folder, for the browser. Desktop only: over HTTP the
+/// server lists nothing outside its data directory (see `server::rpc_handler`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn list_samples(dir: String) -> Result<crate::samples::SampleFolder, String> {
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        crate::samples::list(std::path::Path::new(&dir))
     })
     .await
     .map_err(|e| e.to_string())?

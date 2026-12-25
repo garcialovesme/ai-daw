@@ -412,6 +412,30 @@ function onMouseDown(e: MouseEvent): void {
       </div>
     </div>
 
+    <template v-if="!isSettings">
+      <Tooltip :text="i18n.t('browserPanel.title')" align="end">
+        <button
+          class="bar-btn"
+          :class="{ on: layout.showBrowser }"
+          :aria-pressed="layout.showBrowser"
+          :aria-label="i18n.t('browserPanel.title')"
+          @click="layout.showBrowser = !layout.showBrowser"
+        >
+          <PanelIcon :side="i18n.isRtl.value ? 'right' : 'left'" :filled="layout.showBrowser" class="bar-icon" />
+        </button>
+      </Tooltip>
+      <Tooltip :text="i18n.t('devices.title')" align="end">
+        <button
+          class="bar-btn"
+          :class="{ on: layout.showDevices }"
+          :aria-pressed="layout.showDevices"
+          :aria-label="i18n.t('devices.title')"
+          @click="layout.showDevices = !layout.showDevices"
+        >
+          <PanelIcon side="bottom" :filled="layout.showDevices" class="bar-icon" />
+        </button>
+      </Tooltip>
+    </template>
     <Tooltip v-if="!isSettings" :text="layout.showInspector ? i18n.t('topbar.hidePanel') : i18n.t('topbar.showPanel')" align="end">
       <button
         class="bar-btn"

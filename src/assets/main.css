@@ -1706,3 +1706,9 @@ body:focus-within {
     transition-duration: 1ms;
   }
 }
+
+/* Where an item dragged from the browser would land. */
+[data-drop-over] {
+  outline: 1px solid rgb(var(--md-primary));
+  outline-offset: -1px;
+}

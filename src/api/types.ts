@@ -2162,3 +2162,17 @@ export interface ImportProgress {
   /** 失败原因（仅 error 有意义）。 */
   message: string | null;
 }
+
+export interface SampleEntry {
+  name: string;
+  path: string;
+}
+
+/** One folder of samples, as the browser lists it. */
+export interface SampleFolder {
+  path: string;
+  folders: SampleEntry[];
+  files: SampleEntry[];
+  /** The folder holds more than was listed. */
+  truncated: boolean;
+}

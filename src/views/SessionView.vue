@@ -483,11 +483,12 @@ function onKey(e: KeyboardEvent): void {
       </button>
     </div>
 
-    <div ref="board" class="board">
+    <div ref="board" class="board" data-drop-track>
       <section
         v-for="(track, index) in session.tracks"
         :key="track.id"
         class="column"
+        :data-drop-track="track.id"
         :class="{ chosen: selection.trackId === track.id }"
         :style="{ '--track-hue': String(trackHue(index)) }"
       >

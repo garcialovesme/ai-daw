@@ -558,6 +558,29 @@ export const SYNTH_PARAM_LABELS: Record<string, string> = {
   oversample: "synth.oversample",
 };
 
+/** Parameters of the built-in synth whose steps have names (id → i18n keys, lowest first). */
+export const SYNTH_VALUE_LABELS: Record<string, string[]> = {
+  wave: ["synth.wave.saw", "synth.wave.square", "synth.wave.sine", "synth.wave.triangle"],
+  filterType: ["synth.filterType.lp", "synth.filterType.bp", "synth.filterType.hp"],
+  filterEnvMode: ["synth.filterEnvMode.follow", "synth.filterEnvMode.independent"],
+  lfoMode: ["synth.lfoMode.global", "synth.lfoMode.voice"],
+  pitchEnvDir: ["synth.pitchEnvDir.down", "synth.pitchEnvDir.up"],
+  oversample: ["synth.oversample.off", "synth.oversample.on"],
+};
+
+/** Knobs on the front of a device; the rest is one click away. */
+const FRONT_KNOBS = 16;
+const SYNTH_FRONT = [
+  "wave", "sub", "cutoff", "resonance", "filterEnv", "hpf", "attack", "decay",
+  "sustain", "release", "lfoRate", "lfoPitch", "lfoFilter", "detune", "glide", "gain",
+];
+
+/** The parameters shown as knobs in the device chain, from all of the plug-in's. */
+export function mainParams(pluginId: string, params: ParamSpec[]): ParamSpec[] {
+  if (pluginId !== SYNTH_ID) return params.slice(0, FRONT_KNOBS);
+  return SYNTH_FRONT.flatMap((id) => params.find((p) => p.id === id) ?? []);
+}
+
 /**
  * 内置合成器参数的**说明文案**（参数 id → i18n 键）。
  *

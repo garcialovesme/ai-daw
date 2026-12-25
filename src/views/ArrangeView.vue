@@ -1833,6 +1833,7 @@ onUnmounted(() => {
     <div
       ref="scroller"
       class="arrange"
+      data-drop-track
       :style="{ paddingLeft: `${TIMELINE_INSET_PX}px`, '--timeline-inset': `${TIMELINE_INSET_PX}px` }"
       @scroll="onScroll"
       @pointermove="onPointerMove"
@@ -1855,6 +1856,8 @@ onUnmounted(() => {
           v-for="(track, ti) in tracks"
           :key="track.id"
           class="lane"
+          :data-drop-track="track.id"
+          data-drop-timeline
           :class="{ selected: selection.trackId === track.id }"
           :style="{ height: `${LANE_H}px`, ...timeline.gridStyle }"
           @pointerdown="onLanePointerDown($event, track)"

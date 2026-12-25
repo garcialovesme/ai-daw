@@ -48,6 +48,7 @@ pub mod server;
 pub mod session;
 pub mod shutdown;
 pub mod singing;
+pub mod samples;
 pub mod sound_memories;
 pub mod soundfont_store;
 pub mod soundfonts;

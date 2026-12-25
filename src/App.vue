@@ -5,6 +5,8 @@ import { useRoute, useRouter } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ExclamationTriangleIcon, ArrowPathIcon } from "@heroicons/vue/24/outline";
 import AppShell from "@/components/layout/AppShell.vue";
+import BrowserPanel from "@/components/workspace/browser/BrowserPanel.vue";
+import DeviceChain from "@/components/workspace/devices/DeviceChain.vue";
 import TrackHeaderList from "@/components/workspace/TrackHeaderList.vue";
 import RightPanel from "@/components/workspace/RightPanel.vue";
 import PanelResizer from "@/components/workspace/PanelResizer.vue";
@@ -195,6 +197,9 @@ function onResizeLeft(delta: number): void {
   // 左栏上限为窗口的 1/4（由 layout store 统一夹紧）。
   // RTL 下音轨栏实际在右边，往左拖才是变大：把增量取反。
   layout.resizeTrack(i18n.isRtl.value ? -delta : delta);
+}
+function onResizeBrowser(delta: number): void {
+  layout.resizeBrowser(i18n.isRtl.value ? -delta : delta);
 }
 function onResizeRight(delta: number): void {
   // 右栏上限为「扣掉左栏后剩余区域的 2/3」。
@@ -572,6 +577,16 @@ function onKey(e: KeyboardEvent): void {
     void (e.shiftKey ? onRedo() : onUndo());
     return;
   }
+  if (mod && e.altKey && !e.shiftKey && e.code === "KeyB") {
+    e.preventDefault();
+    layout.showBrowser = !layout.showBrowser;
+    return;
+  }
+  if (mod && e.altKey && !e.shiftKey && e.code === "KeyL") {
+    e.preventDefault();
+    layout.showDevices = !layout.showDevices;
+    return;
+  }
   // 切换音轨栏（与顶栏/音轨栏里的按钮同一个动作）。
   if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
@@ -779,6 +794,13 @@ onUnmounted(() => {
     @rename="openRenameDialog"
     @shortcuts="shortcutsOpen = true"
   >
+    <template #browser>
+      <template v-if="layout.showBrowser && !isSettings">
+        <BrowserPanel :style="{ width: `${layout.browserWidth}px`, flex: '0 0 auto' }" />
+        <PanelResizer side="left" @resize="onResizeBrowser" />
+      </template>
+    </template>
+
     <!-- 左：音轨栏（全高，与顶栏融合） -->
     <template #left>
       <template v-if="!isSettings">
@@ -825,6 +847,10 @@ onUnmounted(() => {
         </transition>
       </router-view>
     </div>
+
+    <template #devices>
+      <DeviceChain v-if="layout.showDevices && loaded && route.meta.devices" />
+    </template>
 
     <!-- 右：标签页面板（全高） -->
     <template #right>

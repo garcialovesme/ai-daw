@@ -73,6 +73,8 @@ import type {
   McpStatus,
   LaunchState,
   MeterSnapshot,
+  SampleEntry,
+  SampleFolder,
   SessionCommand,
   MpeConfig,
   MidiEventAt,
@@ -3235,6 +3237,16 @@ export const mockApi = {
   exportMidi: (path: string): string => path,
   // 浏览器预览里没有真实文件：一律回那段合成的 WAV，让「读音频 → 播放」的流程能跑通。
   readImportFile: (): Uint8Array => mockPreviewWav(),
+  listSamples: (dir: string): SampleFolder => {
+    const path = dir || "/samples";
+    const entry = (name: string): SampleEntry => ({ name, path: `${path}/${name}` });
+    return {
+      path,
+      folders: dir ? [] : [entry("Drums"), entry("Loops")],
+      files: [entry("Kick.wav"), entry("Loop 120.wav")],
+      truncated: false,
+    };
+  },
   importProject: (next: Project): Project => {
     state = clone(next);
     return clone(state);

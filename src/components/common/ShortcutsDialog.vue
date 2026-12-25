@@ -16,6 +16,7 @@ const i18n = useI18n();
 /** 修饰键在 macOS 用符号，其它平台用文字。 */
 const mod = isMacOS() ? "⌘" : "Ctrl";
 const shift = isMacOS() ? "⇧" : "Shift";
+const alt = isMacOS() ? "⌥" : "Alt";
 
 interface Item {
   keys: string[];
@@ -54,6 +55,8 @@ const groups = computed<Group[]>(() => [
       { keys: [mod, "S"], labelKey: "shortcuts.save" },
       { keys: [mod, shift, "S"], labelKey: "shortcuts.saveAs" },
       { keys: [mod, "B"], labelKey: "shortcuts.toggleTracks" },
+      { keys: [mod, alt, "B"], labelKey: "shortcuts.toggleBrowser" },
+      { keys: [mod, alt, "L"], labelKey: "shortcuts.toggleDevices" },
     ],
   },
   {

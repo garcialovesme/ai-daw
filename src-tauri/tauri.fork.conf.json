@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/garcialovesme/ai-daw/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

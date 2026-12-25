@@ -1,0 +1,55 @@
+# An unsigned Windows installer of this fork, for trying out. It can be downloaded from the run's
+# page under "Artifacts". Releases are made by release.yml.
+name: Windows installer
+
+on:
+  push:
+    branches: [ableton-parity]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      AIDAW_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+
+      # The fork's settings: no update packages, which need the signing key of the original, and
+      # no updates from the original, which would replace this version.
+      - name: Build
+        run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.fork.conf.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-daw-windows-setup
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

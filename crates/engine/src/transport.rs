@@ -70,6 +70,11 @@ pub enum TransportCommand {
         /// 目标值。
         value: f32,
     },
+    /// A replacement player is waiting in the swap queue: move over to it now.
+    ///
+    /// Travels in the command queue (the player itself does not) so that it keeps its place
+    /// among the commands sent before and after it.
+    AdoptPending,
     /// 开关循环播放：播到工程结尾无缝回到起点继续。属于运行时传输状态，不写入工程。
     SetLoop(bool),
     /// 设定**播放范围**（cycle range）：开了循环时，播到 `end` 就无缝回到 `start` 继续。

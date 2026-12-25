@@ -7,6 +7,7 @@ use ai_daw_plugin_api::{
     ProcessContext, TimedMidiEvent,
 };
 
+use crate::handoff::{InstanceInfo, InstanceManifest, LatencyReport, ParamBook};
 use crate::model::MixerChannel;
 use crate::registry::{PluginRegistry, PluginSlot};
 use crate::schedule::{
@@ -94,6 +95,9 @@ const AUDITION_CAPACITY: usize = 64;
 /// 就永远不再触发——听感正是「循环之后开头的第一个音没声音」。容量在构造时预留好，
 /// 音频线程里绝不扩容；真的超过（几十个音同时跨过循环点）就丢掉多出来的，绝不卡回调。
 const CHASE_CAPACITY: usize = 64;
+
+/// Room for the note-offs a loop wrap, a swap or a clip launch may send in one block.
+const RELEASE_CAPACITY: usize = 256;
 
 /// 回扫跨度表的硬上限（兜底用）。
 ///
@@ -409,6 +413,8 @@ struct AudioPlayback {
     cursor: f64,
     /// 变速 / 升降调读指针（`rate == 1 && pitch == 0` 时为 `None`，走原速直读）。
     stretch: Option<Box<Stretcher>>,
+    /// Scratch used by [`Player::adopt`]: which of the old player's readers to continue.
+    adopt_from: Option<usize>,
 }
 
 /// 节拍器咔哒声的时长（秒）。
@@ -677,6 +683,49 @@ impl StereoDelayLine {
     }
 }
 
+/// One bit per pitch, per MIDI channel.
+type NoteBits = [u128; 16];
+
+/// Keep `held` in step with a note event that is about to reach the instrument.
+#[inline]
+fn track_held(held: &mut NoteBits, channel: u8, event: &MidiEvent) {
+    let slot = &mut held[(channel & 0x0F) as usize];
+    match *event {
+        MidiEvent::NoteOn { note, velocity } if velocity > 0 => *slot |= 1u128 << (note & 0x7F),
+        MidiEvent::NoteOn { note, .. } | MidiEvent::NoteOff { note } => {
+            *slot &= !(1u128 << (note & 0x7F))
+        }
+        _ => {}
+    }
+}
+
+/// Move every held note into `release`, so the next block ends them.
+#[inline]
+fn release_held(held: &mut NoteBits, release: &mut NoteBits) {
+    for (h, r) in held.iter_mut().zip(release.iter_mut()) {
+        *r |= std::mem::take(h);
+    }
+}
+
+/// Queue a note-off for every pitch in `release`. Pitches that do not fit stay queued for the
+/// next block, so a note can end late but never hang.
+fn drain_release(release: &mut NoteBits, out: &mut Vec<TimedMidiEvent>, frame: u32) {
+    for (channel, bits) in release.iter_mut().enumerate() {
+        while *bits != 0 {
+            if out.len() >= out.capacity() {
+                return;
+            }
+            let note = bits.trailing_zeros() as u8;
+            *bits &= *bits - 1;
+            out.push(TimedMidiEvent {
+                frame,
+                channel: channel as u8,
+                event: MidiEvent::NoteOff { note },
+            });
+        }
+    }
+}
+
 struct TrackVoice {
     track_id: crate::model::TrackId,
     /// 乐器。轨道没挂乐器（或插件缺失）时为空——该轨只剩音频片段，仍然要出声。
@@ -691,6 +740,13 @@ struct TrackVoice {
     span_max_end: Vec<u64>,
     /// 下一次处理本轨时要在第 0 帧补发的音：`seek` 里填，`process_block` 里消费。
     chase: Vec<NoteSpan>,
+    /// Notes the timeline has started on this instrument and not yet ended (one bit per pitch,
+    /// per channel). Auditioned notes are not included.
+    held: NoteBits,
+    /// Notes to end at the start of the next block, before anything else is sent.
+    release: NoteBits,
+    /// Whether this track ever sends pitch data (then a loop wrap must re-centre the bend).
+    has_pitch: bool,
     /// 音频片段（构造时定长；播放时只推进游标）。
     audio: Vec<AudioPlayback>,
     /// 自动化车道（可实时更新）。
@@ -739,6 +795,121 @@ struct TrackVoice {
     sidechain_only: bool,
     /// 本轨输出不写入 `out` / 非侧链 `bus_in`（当 `sidechain_only` 且下游不是 `sidechain_only` 时为 true）。
     suppress_output: bool,
+}
+
+/// Take the carried instance at `index` if it is still the plugin the project wants there.
+fn take_matching(
+    chain: &mut [Option<Box<dyn Plugin>>],
+    index: usize,
+    plugin_id: &str,
+) -> Option<Box<dyn Plugin>> {
+    let slot = chain.get_mut(index)?;
+    let keep = slot
+        .as_ref()
+        .is_some_and(|p| !p.is_placeholder() && p.descriptor().id == plugin_id);
+    if keep {
+        slot.take()
+    } else {
+        None
+    }
+}
+
+/// Swap a stand-in for the live instance it represents. Returns `false` if there is nothing to
+/// move. Real-time safe: moves boxes, and only writes parameters that really changed.
+fn hand_over(seat: &mut Box<dyn Plugin>, live: &mut Box<dyn Plugin>) -> bool {
+    if !seat.is_handoff() || live.is_handoff() {
+        return false;
+    }
+    std::mem::swap(seat, live);
+    for (id, value) in live.handoff_params() {
+        seat.set_param(id, *value);
+    }
+    true
+}
+
+/// Carry the pre-automation parameter values over, reading the live instance for new lanes.
+fn adopt_static_values(new: &mut TrackVoice, old: &TrackVoice) {
+    let TrackVoice { lanes, plugin, effects, .. } = new;
+    for lane in lanes.iter_mut() {
+        let kept = old
+            .lanes
+            .iter()
+            .find(|l| l.param == lane.param)
+            .and_then(|l| l.static_value);
+        lane.static_value = kept.or_else(|| match &lane.param {
+            LaneTarget::Instrument(param) => plugin.as_ref().and_then(|p| p.get_param(param)),
+            LaneTarget::Effect { index, param } => {
+                effects.get(*index).and_then(|fx| fx.get_param(param))
+            }
+            _ => None,
+        });
+    }
+}
+
+/// Same clip reading the same material the same way: its read position can carry on untouched.
+fn same_audio(a: &ScheduledAudioClip, b: &ScheduledAudioClip) -> bool {
+    Arc::ptr_eq(&a.audio, &b.audio)
+        && a.start_frame == b.start_frame
+        && a.offset_frames == b.offset_frames
+        && a.source_window_frames == b.source_window_frames
+        && a.rate == b.rate
+        && a.source_ratio == b.source_ratio
+        && a.pitch_semitones == b.pitch_semitones
+}
+
+/// Collect the notes that started before `frame` and are still sounding (see `fill_chase`).
+fn fill_chase_for(track: &mut TrackVoice, frame: u64) {
+    track.chase.clear();
+    // 不可听的轨道不补发：它的声部本来就要被收掉，补发了也听不到，
+    // 反而会在解除静音时冒出一个过时的音。
+    if !track.audible || track.spans.is_empty() {
+        return;
+    }
+    // 起点严格早于播放头的跨度，最后一个候选的下标。
+    let mut index = track.spans.partition_point(|span| span.start_frame < frame);
+    let mut scanned = 0usize;
+    while index > 0 && scanned < CHASE_SCAN_LIMIT {
+        let slot = index - 1;
+        // 前缀最大 end 都已经不在播放头之后 → 更早的跨度不可能还在响。
+        if track.span_max_end[slot] <= frame {
+            break;
+        }
+        let span = track.spans[slot];
+        index -= 1;
+        scanned += 1;
+        if span.end_frame <= frame {
+            continue;
+        }
+        if track
+            .chase
+            .iter()
+            .any(|other| other.channel == span.channel && other.note == span.note)
+        {
+            continue;
+        }
+        if track.chase.len() >= CHASE_CAPACITY {
+            break;
+        }
+        track.chase.push(span);
+    }
+}
+
+/// Whether a note is sounding at `frame` according to the span table.
+fn sounding_at(spans: &[NoteSpan], max_end: &[u64], frame: u64, channel: u8, note: u8) -> bool {
+    let mut index = spans.partition_point(|span| span.start_frame < frame);
+    let mut scanned = 0usize;
+    while index > 0 && scanned < CHASE_SCAN_LIMIT {
+        index -= 1;
+        scanned += 1;
+        if max_end[index] <= frame {
+            return false;
+        }
+        let span = &spans[index];
+        if span.end_frame > frame && span.channel == channel && span.note == note {
+            return true;
+        }
+    }
+    false
 }
 
 /// 实时安全的逐块播放器：构造后 `process_block` 不再分配内存。
@@ -807,6 +978,8 @@ pub struct Player {
     key_pdc: Vec<StereoDelayLine>,
     /// 独奏传播用的临时位图（预分配，避免音频线程分配）。
     solo_mask: Vec<bool>,
+    /// Latencies measured while handing instances to a successor (capacity reserved up front).
+    latency_report: Vec<LatencyReport>,
 }
 
 impl Player {
@@ -971,8 +1144,9 @@ impl Player {
             // `fx<i>` 自动化按**声明链下标**寻址，跳过任何一个都会让后面的下标前移。占位是
             // 透传的，等于「这条不在链上」，但下标仍然对齐声明链。
             //
-            // 复用旧实例的条件是**整条链的 id 序列完全一致**：顺序或组成一变，实例就对不上号。
-            // 对不上的旧链在这里（控制侧）释放。
+            // An instance is reused when the same slot still holds the same plugin. Matching per
+            // slot (not the whole chain) means appending an effect leaves the ones before it
+            // running, and keeps "track + slot" editor handles pointing at the right instance.
             let mut carried_chain: Vec<Option<Box<dyn Plugin>>> = carried
                 .effects
                 .remove(&st.track_id)
@@ -980,16 +1154,12 @@ impl Player {
                 .into_iter()
                 .map(Some)
                 .collect();
-            let reuse_chain = carried_chain.len() == st.effects.len()
-                && carried_chain
-                    .iter()
-                    .flatten()
-                    .zip(&st.effects)
-                    .all(|(plugin, fx)| plugin.descriptor().id == fx.plugin_id);
             let mut effects: Vec<Box<dyn Plugin>> = Vec::with_capacity(st.effects.len());
             for (index, fx) in st.effects.iter().enumerate() {
-                let mut fx_plugin = if reuse_chain {
-                    carried_chain[index].take().expect("复用链长度已校验")
+                let reused = take_matching(&mut carried_chain, index, &fx.plugin_id);
+                let is_reused = reused.is_some();
+                let mut fx_plugin = if let Some(plugin) = reused {
+                    plugin
                 } else {
                     match registry.create(&fx.plugin_id, st.track_id, PluginSlot::Effect(index)) {
                         Some(plugin) => plugin,
@@ -1006,7 +1176,7 @@ impl Player {
                     continue;
                 }
                 fx_plugin.prepare(sample_rate, max_block);
-                if !reuse_chain && !fx.state.is_empty() {
+                if !is_reused && !fx.state.is_empty() {
                     let _ = fx_plugin.load_state(&fx.state);
                 }
                 for (id, value) in &fx.params {
@@ -1037,6 +1207,7 @@ impl Player {
                 .map(|clip| AudioPlayback {
                     stretch: make_stretcher(clip),
                     cursor: audio_cursor(clip, 0),
+                    adopt_from: None,
                     clip: clip.clone(),
                 })
                 .collect();
@@ -1064,6 +1235,9 @@ impl Player {
             // 音符跨度表：把定帧事件表里的 NoteOn / NoteOff 配对出来（控制侧一次算完），
             // 回卷 / 定位时据此补发「跨过播放头」的音。事件已按帧排序，配对按 LIFO 即可。
             let (spans, span_max_end) = note_spans(&events);
+            let has_pitch = events.iter().any(|e| {
+                matches!(e.event, MidiEvent::PitchBend { .. } | MidiEvent::NotePitch { .. })
+            });
             tracks.push(TrackVoice {
                 track_id: st.track_id,
                 plugin,
@@ -1073,6 +1247,9 @@ impl Player {
                 spans,
                 span_max_end,
                 chase: Vec::with_capacity(CHASE_CAPACITY),
+                held: [0; 16],
+                release: [0; 16],
+                has_pitch,
                 audio,
                 lanes,
                 sends: st.sends.clone(),
@@ -1116,17 +1293,13 @@ impl Player {
             .into_iter()
             .map(Some)
             .collect();
-        let reuse_master = carried_master.len() == schedule.master_effects.len()
-            && carried_master
-                .iter()
-                .flatten()
-                .zip(&schedule.master_effects)
-                .all(|(plugin, fx)| plugin.descriptor().id == fx.plugin_id);
         let mut master_effects: Vec<Box<dyn Plugin>> =
             Vec::with_capacity(schedule.master_effects.len());
         for (index, fx) in schedule.master_effects.iter().enumerate() {
-            let mut plugin = if reuse_master {
-                carried_master[index].take().expect("复用链长度已校验")
+            let reused = take_matching(&mut carried_master, index, &fx.plugin_id);
+            let is_reused = reused.is_some();
+            let mut plugin = if let Some(plugin) = reused {
+                plugin
             } else {
                 match registry.create(&fx.plugin_id, master_track, PluginSlot::Effect(index)) {
                     Some(plugin) => plugin,
@@ -1141,7 +1314,7 @@ impl Player {
                 continue;
             }
             plugin.prepare(sample_rate, max_block);
-            if !fx.state.is_empty() {
+            if !is_reused && !fx.state.is_empty() {
                 let _ = plugin.load_state(&fx.state);
             }
             for (id, value) in &fx.params {
@@ -1164,6 +1337,8 @@ impl Player {
             }
         }
         let track_count = tracks.len();
+        let plugin_count = tracks.iter().map(|t| 1 + t.effects.len()).sum::<usize>()
+            + master_effects.len();
         // 计算各轨的插件处理延迟，并在有向无环路由图上按拓扑序传播以对齐所有并联路径（PDC）。
         let mut own_lat = vec![0usize; track_count];
         for (i, t) in tracks.iter().enumerate() {
@@ -1251,7 +1426,8 @@ impl Player {
                     + max_cc_lanes
                     + 16
                     + 160
-                    + CHASE_CAPACITY,
+                    + CHASE_CAPACITY
+                    + RELEASE_CAPACITY,
             ),
             audition: Vec::with_capacity(AUDITION_CAPACITY),
             yield_sink,
@@ -1266,6 +1442,7 @@ impl Player {
             key_sources,
             key_pdc,
             solo_mask: vec![false; track_count],
+            latency_report: Vec::with_capacity(plugin_count),
         };
         player.refresh_mix();
         player.snap_gain_smoothers();
@@ -1311,6 +1488,11 @@ impl Player {
             }
         }
         self.end_frame
+    }
+
+    /// Whether anything on this player is automated.
+    pub fn has_automation(&self) -> bool {
+        self.has_automation
     }
 
     /// 当前是否开启节拍器。
@@ -1363,6 +1545,8 @@ impl Player {
             track.midi_init_dirty = true;
             track.cc_last = [[-1; 128]; 16];
             track.at_last = [-1; 16];
+            track.held = [0; 16];
+            track.release = [0; 16];
             track.pdc_out.reset();
             for d in track.send_pdc.iter_mut() {
                 d.reset();
@@ -1383,6 +1567,276 @@ impl Player {
         self.fill_chase();
     }
 
+    /// Jump the playhead for a loop wrap, leaving everything that is ringing alone.
+    ///
+    /// [`Player::seek`] resets the plugins, which is right when the user jumps but cuts release
+    /// tails and delays dead on every pass of a loop. Here held notes get a normal note-off, the
+    /// delay-compensation lines keep their contents and effects never notice the wrap.
+    pub fn wrap_to(&mut self, frame: u64) {
+        self.position = frame;
+        self.tempo_cursor = self
+            .tempo_points
+            .partition_point(|(f, _)| *f <= frame)
+            .saturating_sub(1);
+        self.reset_next_beat();
+        for track in self.tracks.iter_mut() {
+            track.cursor = track.events.partition_point(|e| e.frame < frame);
+            release_held(&mut track.held, &mut track.release);
+            track.pitch_dirty |= track.has_pitch;
+            for playback in track.audio.iter_mut() {
+                playback.cursor = audio_cursor(&playback.clip, frame);
+                if let Some(st) = playback.stretch.as_mut() {
+                    st.seek(frame.saturating_sub(playback.clip.start_frame));
+                }
+            }
+        }
+        self.fill_chase();
+    }
+
+    /// Describe the live instances of this player (control thread, before it starts running).
+    pub(crate) fn manifest(&self, params: &mut ParamBook) -> InstanceManifest {
+        let mut manifest = InstanceManifest::default();
+        for track in &self.tracks {
+            let id = track.track_id;
+            if let Some(plugin) = &track.plugin {
+                manifest
+                    .instruments
+                    .insert(id, InstanceInfo::of(plugin.as_ref(), params.instrument(id)));
+            }
+            let chain = track
+                .effects
+                .iter()
+                .enumerate()
+                .map(|(i, fx)| InstanceInfo::of(fx.as_ref(), params.effect(id, i)))
+                .collect();
+            manifest.effects.insert(id, chain);
+        }
+        let master = crate::model::TrackId(0);
+        let chain = self
+            .master_effects
+            .iter()
+            .enumerate()
+            .map(|(i, fx)| InstanceInfo::of(fx.as_ref(), params.effect(master, i)))
+            .collect();
+        manifest.effects.insert(master, chain);
+        manifest
+    }
+
+    /// Build the player that will take over from this one (see [`Player::adopt`]).
+    ///
+    /// `current` is the schedule this player was built from. Not real-time safe.
+    pub fn successor(
+        &self,
+        current: &ScheduledEvents,
+        next: ScheduledEvents,
+        registry: &PluginRegistry,
+        max_block: usize,
+    ) -> Player {
+        let manifest = self.manifest(&mut ParamBook::of(current));
+        Player::with_carried(
+            next,
+            registry,
+            self.sample_rate,
+            max_block,
+            manifest.stand_ins(),
+            Arc::clone(&self.yield_sink),
+        )
+    }
+
+    /// Latencies measured when this (now retired) player handed its instances over.
+    pub(crate) fn latency_report(&self) -> &[LatencyReport] {
+        &self.latency_report
+    }
+
+    /// Take over from a running player at a block boundary, without a gap.
+    ///
+    /// `self` was built around stand-ins (see [`crate::handoff`]). The live plugin instances,
+    /// the playhead and all the running state (smoothed gains, delay-compensation lines, held
+    /// notes, audio read positions) move across. Notes the edit removed get a note-off, and
+    /// everything else keeps sounding.
+    ///
+    /// Audio thread only. Does not allocate or free: whatever is left over stays inside `old`,
+    /// which the caller sends back to the control thread to be dropped.
+    pub fn adopt(&mut self, old: &mut Player) {
+        let frame = old.position;
+        self.position = frame;
+        self.playing = old.playing;
+        self.looping = old.looping;
+        self.loop_start = old.loop_start;
+        self.loop_end = old.loop_end;
+        self.metronome = old.metronome;
+        self.tempo_cursor = self
+            .tempo_points
+            .partition_point(|(f, _)| *f <= frame)
+            .saturating_sub(1);
+        self.reset_next_beat();
+        self.cur_master_left = old.cur_master_left;
+        self.cur_master_right = old.cur_master_right;
+        for item in old.audition.drain(..) {
+            if self.audition.len() < AUDITION_CAPACITY {
+                self.audition.push(item);
+            }
+        }
+        old.latency_report.clear();
+
+        for (index, voice) in self.tracks.iter_mut().enumerate() {
+            voice.cursor = voice.events.partition_point(|e| e.frame < frame);
+            let slot = match old.tracks.get(index) {
+                Some(t) if t.track_id == voice.track_id => Some(index),
+                _ => old.tracks.iter().position(|t| t.track_id == voice.track_id),
+            };
+            let previous = slot.map(|i| &mut old.tracks[i]);
+
+            // Audio read positions. A time-stretched clip carries overlap state, so an unchanged
+            // clip keeps its reader rather than restarting it at the same place.
+            for playback in voice.audio.iter_mut() {
+                let kept = previous.as_ref().and_then(|p| {
+                    p.audio.iter().position(|q| same_audio(&q.clip, &playback.clip))
+                });
+                match kept {
+                    // The reader itself moves below, once `previous` can be borrowed mutably.
+                    Some(i) => playback.adopt_from = Some(i),
+                    None => {
+                        playback.cursor = audio_cursor(&playback.clip, frame);
+                        if let Some(st) = playback.stretch.as_mut() {
+                            st.seek(frame.saturating_sub(playback.clip.start_frame));
+                        }
+                    }
+                }
+            }
+            let Some(previous) = previous else { continue };
+            for playback in voice.audio.iter_mut() {
+                if let Some(i) = playback.adopt_from.take() {
+                    let source = &mut previous.audio[i];
+                    playback.cursor = source.cursor;
+                    std::mem::swap(&mut playback.stretch, &mut source.stretch);
+                }
+            }
+
+            let moved = match (voice.plugin.as_mut(), previous.plugin.as_mut()) {
+                (Some(seat), Some(live)) => hand_over(seat, live),
+                _ => false,
+            };
+            if moved {
+                if let Some(plugin) = &voice.plugin {
+                    old.latency_report.push(LatencyReport {
+                        track: voice.track_id,
+                        effect: None,
+                        latency: plugin.latency_samples(),
+                    });
+                }
+            }
+            for (i, (seat, live)) in
+                voice.effects.iter_mut().zip(previous.effects.iter_mut()).enumerate()
+            {
+                if hand_over(seat, live) {
+                    old.latency_report.push(LatencyReport {
+                        track: voice.track_id,
+                        effect: Some(i),
+                        latency: seat.latency_samples(),
+                    });
+                }
+            }
+            adopt_static_values(voice, previous);
+
+            voice.cur_left_gain = previous.cur_left_gain;
+            voice.cur_right_gain = previous.cur_right_gain;
+            if voice.pdc_out.delay == previous.pdc_out.delay {
+                std::mem::swap(&mut voice.pdc_out, &mut previous.pdc_out);
+            }
+            for (a, b) in voice.send_pdc.iter_mut().zip(previous.send_pdc.iter_mut()) {
+                if a.delay == b.delay {
+                    std::mem::swap(a, b);
+                }
+            }
+
+            if moved {
+                voice.pitch_dirty = previous.pitch_dirty;
+                voice.midi_init_dirty = previous.midi_init_dirty
+                    || voice.mpe != previous.mpe
+                    || voice.pitch_bend_range != previous.pitch_bend_range;
+                voice.cc_last = previous.cc_last;
+                voice.at_last = previous.at_last;
+                voice.release = previous.release;
+                // Keep a held note only if the new timeline also has it sounding here.
+                for channel in 0..16u8 {
+                    let mut bits = previous.held[channel as usize];
+                    while bits != 0 {
+                        let note = bits.trailing_zeros() as u8;
+                        bits &= bits - 1;
+                        let bit = 1u128 << note;
+                        if sounding_at(&voice.spans, &voice.span_max_end, frame, channel, note) {
+                            voice.held[channel as usize] |= bit;
+                        } else {
+                            voice.release[channel as usize] |= bit;
+                        }
+                    }
+                }
+                for span in previous.chase.drain(..) {
+                    let still = voice.spans.iter().any(|s| *s == span);
+                    if still && voice.chase.len() < CHASE_CAPACITY {
+                        voice.chase.push(span);
+                    }
+                }
+                if previous.audible && !voice.audible {
+                    if let Some(plugin) = voice.plugin.as_mut() {
+                        plugin.reset();
+                    }
+                }
+            }
+        }
+        for (i, (seat, live)) in
+            self.master_effects.iter_mut().zip(old.master_effects.iter_mut()).enumerate()
+        {
+            if hand_over(seat, live) {
+                old.latency_report.push(LatencyReport {
+                    track: crate::model::TrackId(0),
+                    effect: Some(i),
+                    latency: seat.latency_samples(),
+                });
+            }
+        }
+        for (a, b) in self.key_pdc.iter_mut().zip(old.key_pdc.iter_mut()) {
+            if a.delay == b.delay {
+                std::mem::swap(a, b);
+            }
+        }
+        // Whatever stays behind is about to be destroyed on the control thread. Some formats
+        // (CLAP) only allow processing to be stopped here, on the audio thread.
+        for track in old.tracks.iter_mut() {
+            if let Some(plugin) = track.plugin.as_mut() {
+                plugin.release_processing();
+            }
+            for fx in track.effects.iter_mut() {
+                fx.release_processing();
+            }
+        }
+        for fx in old.master_effects.iter_mut() {
+            fx.release_processing();
+        }
+        // A track whose instrument is new has missed the start of any note that is sounding now.
+        if self.playing {
+            self.chase_new_instruments(old, frame);
+        }
+    }
+
+    /// Start the notes under the playhead on instruments that were just loaded.
+    fn chase_new_instruments(&mut self, old: &Player, frame: u64) {
+        for voice in self.tracks.iter_mut() {
+            if voice.plugin.is_none() || !voice.audible {
+                continue;
+            }
+            let handed_over = old
+                .tracks
+                .iter()
+                .find(|t| t.track_id == voice.track_id)
+                .is_some_and(|t| t.plugin.as_ref().is_some_and(|p| p.is_handoff()));
+            if !handed_over {
+                fill_chase_for(voice, frame);
+            }
+        }
+    }
+
     /// 填「第 0 帧要补发的音」：起点在播放头之前、收尾仍在之后的音。
     ///
     /// 循环播放的无缝性靠这一步：回卷只是把游标挪到 `loop_start`，而游标只认
@@ -1397,39 +1851,7 @@ impl Player {
     fn fill_chase(&mut self) {
         let frame = self.position;
         for track in self.tracks.iter_mut() {
-            track.chase.clear();
-            // 不可听的轨道不补发：它的声部本来就要被收掉，补发了也听不到，
-            // 反而会在解除静音时冒出一个过时的音。
-            if !track.audible || track.spans.is_empty() {
-                continue;
-            }
-            // 起点严格早于播放头的跨度，最后一个候选的下标。
-            let mut index = track.spans.partition_point(|span| span.start_frame < frame);
-            let mut scanned = 0usize;
-            while index > 0 && scanned < CHASE_SCAN_LIMIT {
-                let slot = index - 1;
-                // 前缀最大 end 都已经不在播放头之后 → 更早的跨度不可能还在响。
-                if track.span_max_end[slot] <= frame {
-                    break;
-                }
-                let span = track.spans[slot];
-                index -= 1;
-                scanned += 1;
-                if span.end_frame <= frame {
-                    continue;
-                }
-                if track
-                    .chase
-                    .iter()
-                    .any(|other| other.channel == span.channel && other.note == span.note)
-                {
-                    continue;
-                }
-                if track.chase.len() >= CHASE_CAPACITY {
-                    break;
-                }
-                track.chase.push(span);
-            }
+            fill_chase_for(track, frame);
         }
     }
 
@@ -1518,6 +1940,8 @@ impl Player {
                 track.midi_init_dirty = true;
                 track.cc_last = [[-1; 128]; 16];
                 track.at_last = [-1; 16];
+                track.held = [0; 16];
+                track.release = [0; 16];
                 track.pdc_out.reset();
                 for d in track.send_pdc.iter_mut() {
                     d.reset();
@@ -1601,6 +2025,8 @@ impl Player {
             for d in track.send_pdc.iter_mut() {
                 d.reset();
             }
+            track.held = [0; 16];
+            track.release = [0; 16];
             // 补发列表跟着静音一起丢：声部都收掉了，再补发只会冒出一个没头没尾的音。
             track.chase.clear();
         }
@@ -1789,6 +2215,8 @@ impl Player {
                 self.reset_next_beat();
             }
             TransportCommand::YieldInstances => self.yield_instances(),
+            // Handled by the render core, which owns the swap queue.
+            TransportCommand::AdoptPending => {}
             TransportCommand::SetParam {
                 track,
                 effect,
@@ -2008,6 +2436,9 @@ impl Player {
             // 即便本轨当前不可听，也要推进事件游标：否则解除静音时会把积压的历史
             // 音符一次性补发出去。停止时游标原地不动，恢复播放才不会跳音。
             scratch_events.clear();
+            if track.audible {
+                drain_release(&mut track.release, scratch_events, 0);
+            }
             // 首块或复位后在音符前自动下发 RPN 0,6（MPE MCM）与 RPN 0,0（弯音范围）。
             if track.audible && track.midi_init_dirty {
                 track.midi_init_dirty = false;
@@ -2054,6 +2485,7 @@ impl Player {
             // 弯音归零之后、时间轴事件之前——同一帧里先归零弯音，再起音。
             if playing && track.audible && !track.chase.is_empty() {
                 for span in track.chase.drain(..) {
+                    track.held[(span.channel & 0x0F) as usize] |= 1u128 << (span.note & 0x7F);
                     scratch_events.push(TimedMidiEvent {
                         frame: 0,
                         channel: span.channel,
@@ -2119,6 +2551,9 @@ impl Player {
                         break;
                     }
                     if ev.frame >= block_start {
+                        if track.audible {
+                            track_held(&mut track.held, ev.channel, &ev.event);
+                        }
                         scratch_events.push(TimedMidiEvent {
                             frame: (ev.frame - block_start) as u32,
                             channel: ev.channel,

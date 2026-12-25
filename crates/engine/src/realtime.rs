@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use crate::audio::DecodedAudio;
 use crate::command_queue::{command_queue, CommandSender};
+use crate::handoff::{InstanceManifest, ParamBook};
 use crate::player::{Player, ReusableInstances, YieldSink};
 use crate::recorder::Recorder;
 use crate::registry::PluginRegistry;
@@ -447,6 +448,27 @@ impl SharedStatus {
     }
 }
 
+/// What to do about an error the audio driver reports while the stream runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamErrorAction {
+    /// The stream recovered by itself. Tearing it down would turn one click into a long gap.
+    CountGlitch,
+    /// Informational; audio keeps running.
+    Ignore,
+    /// The stream is gone.
+    Rebuild,
+}
+
+fn classify_stream_error(kind: cpal::ErrorKind) -> StreamErrorAction {
+    match kind {
+        cpal::ErrorKind::Xrun => StreamErrorAction::CountGlitch,
+        cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged => {
+            StreamErrorAction::Ignore
+        }
+        _ => StreamErrorAction::Rebuild,
+    }
+}
+
 /// 判定「流还活着，但回调已经停摆」。
 ///
 /// `alive` = 宿主存在且流没报错（报错的情况由 `dead` 那条路径处理，不归这里管）。
@@ -565,13 +587,55 @@ impl Drop for VirtualClock {
     }
 }
 
+/// How many replacement players may be in flight at once.
+const SWAP_CAPACITY: usize = 4;
+
+/// Longest stretch rendered with one set of automation values, in frames (2.7 ms at 48 kHz).
+/// Keeps automation smooth however large the device block is.
+const AUTOMATION_BLOCK: usize = 128;
+
+/// Control-side ends of the swap queues.
+struct SwapPort {
+    outgoing: rtrb::Producer<Box<Player>>,
+    retired: rtrb::Consumer<Box<Player>>,
+    manifest: InstanceManifest,
+    max_block: usize,
+    sample_rate: f64,
+    meter: Arc<crate::meter::MeterBank>,
+}
+
+impl SwapPort {
+    fn new(
+        manifest: InstanceManifest,
+        max_block: usize,
+        sample_rate: f64,
+        meter: Arc<crate::meter::MeterBank>,
+    ) -> (Self, rtrb::Consumer<Box<Player>>, rtrb::Producer<Box<Player>>) {
+        let (outgoing, incoming) = rtrb::RingBuffer::new(SWAP_CAPACITY);
+        // Every player sent comes back, so this queue can never be the one that fills up first.
+        let (retired_tx, retired) = rtrb::RingBuffer::new(SWAP_CAPACITY * 2);
+        (
+            SwapPort { outgoing, retired, manifest, max_block, sample_rate, meter },
+            incoming,
+            retired_tx,
+        )
+    }
+}
+
 /// 一段渲染逻辑的驱动端：真设备与虚拟时钟共用**同一份**实现。
 ///
 /// 抽出来的原因：这块代码原本写在 cpal 的闭包里，虚拟时钟没法复用；两份实现迟早会漂移
 /// （例如只在设备路径里修了「播到边界暂停」的边界条件）。
 struct RenderCore {
-    player: Player,
+    /// Boxed so that replacing the player only exchanges two pointers.
+    player: Box<Player>,
     rx: crate::command_queue::CommandReceiver,
+    /// Replacement players built by the control thread.
+    incoming: rtrb::Consumer<Box<Player>>,
+    /// Retired players on their way back to the control thread, which drops them.
+    retired: rtrb::Producer<Box<Player>>,
+    meter: Arc<crate::meter::MeterBank>,
+    sample_rate: f64,
     staging: Vec<f32>,
     channels: usize,
     max_block: usize,
@@ -593,8 +657,20 @@ impl RenderCore {
     /// - 回卷那一帧的 `NoteOn` 由 [`Player::seek`] 的补发机制重新起音，循环后第一个音不会消失；
     /// - 不循环时走到边界当场暂停（位置精确停在边界上），余下的帧静音。
     fn render(&mut self, data: &mut [f32]) {
+        // Decaying tails (reverbs, filters) sink into denormal floats, which are extremely slow.
+        ai_daw_rt_float::flush_denormals(|| self.render_block(data));
+    }
+
+    fn render_block(&mut self, data: &mut [f32]) {
+        let started = std::time::Instant::now();
         self.status.beat();
-        self.player.drain_commands(&mut self.rx);
+        {
+            let RenderCore { rx, player, incoming, retired, .. } = self;
+            rx.drain(|command| match command {
+                TransportCommand::AdoptPending => adopt_pending(player, incoming, retired),
+                other => player.apply_command(other),
+            });
+        }
 
         let frames = data.len() / self.channels.max(1);
         let need = frames * 2;
@@ -605,6 +681,9 @@ impl RenderCore {
         while offset < frames {
             // 块长：设备给的一块、剩下的帧、以及「到边界还有多远」三者取最小。
             let mut n = (frames - offset).min(self.max_block.max(1));
+            if self.player.has_automation() {
+                n = n.min(AUTOMATION_BLOCK);
+            }
             if self.player.is_playing() {
                 let boundary = self.player.playback_end_frame();
                 if boundary > 0 {
@@ -612,10 +691,13 @@ impl RenderCore {
                     if position >= boundary {
                         // 到达边界：循环 → 采样级无缝回到范围起点（还在播，继续填这一块）；
                         // 不循环 → 暂停（位置留在边界），后续帧按「暂停」正常处理。
-                        self.player.apply_command(end_of_project_action(
+                        match end_of_project_action(
                             self.player.is_looping(),
                             self.player.loop_range(),
-                        ));
+                        ) {
+                            TransportCommand::Seek { frame } => self.player.wrap_to(frame),
+                            other => self.player.apply_command(other),
+                        }
                         // 回卷后位置已经变了，重新算这一段能走多远（下一轮循环会重算）。
                         continue;
                     }
@@ -653,6 +735,28 @@ impl RenderCore {
             shared.loop_start.store(0, Ordering::Relaxed);
             shared.loop_end.store(0, Ordering::Relaxed);
         }
+
+        if frames > 0 {
+            let budget = frames as f64 / self.sample_rate;
+            let share = started.elapsed().as_secs_f64() / budget;
+            self.meter.publish_load(share as f32, frames as u32);
+        }
+    }
+}
+
+/// Move over to the waiting replacement player(s). Audio thread: exchanges pointers only.
+fn adopt_pending(
+    player: &mut Box<Player>,
+    incoming: &mut rtrb::Consumer<Box<Player>>,
+    retired: &mut rtrb::Producer<Box<Player>>,
+) {
+    // Without room to send the old player back it would have to be freed right here, so leave the
+    // replacement queued; the next one to arrive picks it up as well.
+    while retired.slots() > 0 {
+        let Ok(mut next) = incoming.pop() else { return };
+        next.adopt(player);
+        std::mem::swap(player, &mut next);
+        let _ = retired.push(next);
     }
 }
 
@@ -660,6 +764,7 @@ impl RenderCore {
 pub struct AudioHost {
     sink: Sink,
     commands: CommandSender,
+    swap: SwapPort,
     shared: SharedTransport,
     /// 重建前用来向音频回调**索取插件实例**的回收槽（见 [`AudioHost::take_instances`]）。
     yield_sink: YieldSink,
@@ -810,12 +915,13 @@ impl AudioHost {
         let scope = Arc::clone(&options.scope);
         let tap = options.tap.clone();
 
-        let (tx, mut rx) = command_queue(options.command_capacity);
+        let (tx, rx) = command_queue(options.command_capacity);
         // 回收槽：重建前宿主在这里放一个发送端，回调收到 `YieldInstances` 时把实例交出来。
         let yield_sink: YieldSink = Arc::new(Mutex::new(None));
         // `Player` 的 scratch 全部按 `max_block` 预分配：回调内不分配、不加锁。
         // 调度表按值移交：回调只建一份，不再需要为「可能的第二次尝试」克隆一份。
         let player_at = std::time::Instant::now();
+        let mut params = ParamBook::of(&schedule);
         let mut player = Player::with_carried(
             schedule,
             registry,
@@ -826,12 +932,11 @@ impl AudioHost {
         );
         let player_ms = player_at.elapsed().as_millis();
         // 电平表：宿主建好播放器后把同一张表挂上去（重建时沿用同一张，界面不必重新订阅）。
-        player.set_meter(
-            options
-                .meter
-                .clone()
-                .unwrap_or_else(|| Arc::new(crate::meter::MeterBank::new())),
-        );
+        let meter = options
+            .meter
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::meter::MeterBank::new()));
+        player.set_meter(Arc::clone(&meter));
         // 重建宿主时延续循环开关：界面不必重新订阅，用户看到的状态也不会因编辑而复位。
         player.apply_command(TransportCommand::SetLoop(shared.is_looping()));
         // 节拍器同理：它是运行时开关，重建（如编辑后）不该把它悄悄关掉。
@@ -842,9 +947,15 @@ impl AudioHost {
             end: shared.loop_end_frames(),
         });
         // 渲染逻辑抽到 `RenderCore`：真设备回调与「虚拟时钟」线程共用同一份。
+        let (swap, incoming, retired) =
+            SwapPort::new(player.manifest(&mut params), max_block, device_rate, Arc::clone(&meter));
         let mut core = RenderCore {
-            player,
+            player: Box::new(player),
             rx,
+            incoming,
+            retired,
+            meter,
+            sample_rate: device_rate,
             staging: Vec::with_capacity(max_block * 2),
             channels,
             max_block,
@@ -871,9 +982,18 @@ impl AudioHost {
         // 在建流**之前**捕获当前代数：错误回调只在代数仍是最新时才写状态。
         // 否则被 drop 的旧流可能在之后投递迟到错误，把健康的新流误标为死（见 `SharedStatus` 注释）。
         let epoch = options.status.epoch();
-        let on_error = move |err: cpal::Error| {
-            eprintln!("audio stream error: {err}");
-            status.mark_dead_if_current(epoch, &err.to_string());
+        let error_meter = options.meter.clone();
+        let on_error = move |err: cpal::Error| match classify_stream_error(err.kind()) {
+            StreamErrorAction::CountGlitch => {
+                if let Some(meter) = &error_meter {
+                    meter.count_overrun();
+                }
+            }
+            StreamErrorAction::Ignore => eprintln!("audio stream notice: {err}"),
+            StreamErrorAction::Rebuild => {
+                eprintln!("audio stream error: {err}");
+                status.mark_dead_if_current(epoch, &err.to_string());
+            }
         };
 
         // 真正的流只建一次，用上面选定的块大小；失败原样向上抛 `RealtimeError::Cpal`。
@@ -897,6 +1017,7 @@ impl AudioHost {
         Ok(AudioHost {
             sink: Sink::Device(stream),
             commands: tx,
+            swap,
             shared,
             yield_sink,
             recorder: None,
@@ -936,6 +1057,7 @@ impl AudioHost {
 
         let (tx, rx) = command_queue(options.command_capacity);
         let yield_sink: YieldSink = Arc::new(Mutex::new(None));
+        let mut params = ParamBook::of(&schedule);
         let mut player = Player::with_carried(
             schedule,
             registry,
@@ -944,12 +1066,11 @@ impl AudioHost {
             carried,
             Arc::clone(&yield_sink),
         );
-        player.set_meter(
-            options
-                .meter
-                .clone()
-                .unwrap_or_else(|| Arc::new(crate::meter::MeterBank::new())),
-        );
+        let meter = options
+            .meter
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::meter::MeterBank::new()));
+        player.set_meter(Arc::clone(&meter));
         player.apply_command(TransportCommand::SetLoop(shared.is_looping()));
         player.apply_command(TransportCommand::SetMetronome(shared.is_metronome()));
         player.apply_command(TransportCommand::SetLoopRange {
@@ -957,9 +1078,15 @@ impl AudioHost {
             end: shared.loop_end_frames(),
         });
 
+        let (swap, incoming, retired) =
+            SwapPort::new(player.manifest(&mut params), max_block, rate as f64, Arc::clone(&meter));
         let mut core = RenderCore {
-            player,
+            player: Box::new(player),
             rx,
+            incoming,
+            retired,
+            meter,
+            sample_rate: rate as f64,
             staging: Vec::with_capacity(max_block * 2),
             channels,
             max_block,
@@ -998,6 +1125,7 @@ impl AudioHost {
                 thread: Some(thread),
             }),
             commands: tx,
+            swap,
             shared,
             yield_sink,
             recorder: None,
@@ -1066,7 +1194,73 @@ impl AudioHost {
 
     /// 发送任意传输命令，返回是否成功入队（队列满时不阻塞地返回 `false`）。
     pub fn send(&mut self, command: TransportCommand) -> bool {
+        match &command {
+            TransportCommand::SetParam { track, effect, param, value } => {
+                self.swap.manifest.note_param(*track, *effect, param, *value);
+            }
+            TransportCommand::SetMasterEffectParam { effect, param, value } => {
+                let master = crate::model::TrackId(0);
+                self.swap.manifest.note_param(master, Some(*effect), param, *value);
+            }
+            _ => {}
+        }
         self.commands.send(command)
+    }
+
+    /// Sample rate the running player was built for.
+    pub fn sample_rate(&self) -> f64 {
+        self.swap.sample_rate
+    }
+
+    /// Rebuild these tracks' plugins from scratch on the next [`AudioHost::swap`].
+    pub fn forget_track(&mut self, track: crate::model::TrackId) {
+        self.swap.manifest.forget_track(track);
+    }
+
+    /// Replace the project content while audio keeps running.
+    ///
+    /// The new player is built here, on the calling thread, however long that takes; the audio
+    /// thread then takes it over between two blocks (see [`Player::adopt`]). The stream, the
+    /// playhead, held notes, effect tails and live plugin instances all carry on.
+    ///
+    /// Returns `false`, changing nothing, if the replacement could not be queued or the schedule
+    /// was built for another sample rate. The caller should then restart the host.
+    pub fn swap(&mut self, schedule: ScheduledEvents, registry: &PluginRegistry) -> bool {
+        self.collect_retired();
+        let port = &mut self.swap;
+        if schedule.sample_rate != port.sample_rate || port.outgoing.slots() == 0 {
+            return false;
+        }
+        let mut params = ParamBook::of(&schedule);
+        let mut player = Player::with_carried(
+            schedule,
+            registry,
+            port.sample_rate,
+            port.max_block,
+            port.manifest.stand_ins(),
+            Arc::clone(&self.yield_sink),
+        );
+        player.set_meter(Arc::clone(&port.meter));
+        let manifest = player.manifest(&mut params);
+        if port.outgoing.push(Box::new(player)).is_err() {
+            return false;
+        }
+        port.manifest = manifest;
+        // A full command queue means the callback has stopped consuming: report failure and let
+        // the caller restart the stream.
+        self.commands.send(TransportCommand::AdoptPending)
+    }
+
+    /// Drop players the audio thread has finished with, on the thread that created their plugins.
+    ///
+    /// Returns `true` if a live plugin turned out to have a different latency than the running
+    /// player compensates for. The caller should swap once more to realign the tracks.
+    pub fn collect_retired(&mut self) -> bool {
+        let mut stale = false;
+        while let Ok(old) = self.swap.retired.pop() {
+            stale |= self.swap.manifest.update_latencies(old.latency_report());
+        }
+        stale
     }
 
     /// 发送 `Play` 命令，返回是否成功入队（队列满时不阻塞地返回 `false`）。
@@ -1133,6 +1327,31 @@ mod tests {
             min_rate,
             max_rate,
         }
+    }
+
+    fn test_core(
+        player: Player,
+        rx: crate::command_queue::CommandReceiver,
+    ) -> (RenderCore, SwapPort) {
+        let meter = Arc::new(crate::meter::MeterBank::new());
+        let (port, incoming, retired) =
+            SwapPort::new(InstanceManifest::default(), 512, 48_000.0, Arc::clone(&meter));
+        let core = RenderCore {
+            player: Box::new(player),
+            rx,
+            incoming,
+            retired,
+            meter,
+            sample_rate: 48_000.0,
+            staging: Vec::new(),
+            channels: 2,
+            max_block: 512,
+            scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
+            tap: None,
+            status: Arc::new(SharedStatus::new()),
+            shared: SharedTransport::new(),
+        };
+        (core, port)
     }
 
     /// 峰值电平（测试用）。
@@ -1298,17 +1517,7 @@ mod tests {
             end: 1_201,
         });
         player.apply_command(TransportCommand::Play);
-        let mut core = RenderCore {
-            player,
-            rx,
-            staging: Vec::new(),
-            channels: 2,
-            max_block: 512,
-            scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
-            tap: None,
-            status: Arc::new(SharedStatus::new()),
-            shared: SharedTransport::new(),
-        };
+        let (mut core, _port) = test_core(player, rx);
 
         // 一块 2400 帧 = 1201（走到边界）+ 1199（回卷之后）。
         let mut buffer = vec![0.0f32; 2_400 * 2];
@@ -1333,17 +1542,7 @@ mod tests {
         let end = player.end_frame();
         assert_eq!(end, 24_000, "工程正文 1 拍 = 24000 帧");
         player.apply_command(TransportCommand::Play);
-        let mut core = RenderCore {
-            player,
-            rx,
-            staging: Vec::new(),
-            channels: 2,
-            max_block: 512,
-            scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
-            tap: None,
-            status: Arc::new(SharedStatus::new()),
-            shared: SharedTransport::new(),
-        };
+        let (mut core, _port) = test_core(player, rx);
 
         let mut buffer = vec![0.0f32; 24_500 * 2];
         core.render(&mut buffer);

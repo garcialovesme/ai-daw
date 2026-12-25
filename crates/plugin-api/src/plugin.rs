@@ -171,6 +171,21 @@ pub trait Plugin: Send {
     fn is_placeholder(&self) -> bool {
         false
     }
+
+    /// True for a stand-in that only reserves the seat of a live instance.
+    ///
+    /// The engine builds a replacement player off the audio thread while the old one keeps
+    /// playing. The live instances stay with the old player until the swap, so the new player is
+    /// built around stand-ins and the audio thread moves the real instances over in one block.
+    fn is_handoff(&self) -> bool {
+        false
+    }
+
+    /// Parameter writes a stand-in received while the replacement player was being built.
+    /// Applied to the live instance when it moves over.
+    fn handoff_params(&self) -> &[(ParamId, f32)] {
+        &[]
+    }
 }
 
 #[cfg(test)]

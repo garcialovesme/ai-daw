@@ -52,6 +52,14 @@ mod stub {
     /// 空壳状态句柄：只提供 `Deref`，让 `state.engine` 这类写法成立。
     pub struct State<'a, T: ?Sized>(&'a T);
 
+    // Copyable like the real Tauri `State`; a derive would wrongly demand `T: Clone`.
+    impl<T: ?Sized> Clone for State<'_, T> {
+        fn clone(&self) -> Self {
+            *self
+        }
+    }
+    impl<T: ?Sized> Copy for State<'_, T> {}
+
     impl<T: ?Sized> std::ops::Deref for State<'_, T> {
         type Target = T;
         fn deref(&self) -> &T {

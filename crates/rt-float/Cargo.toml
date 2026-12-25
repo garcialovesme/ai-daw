@@ -1,0 +1,8 @@
+[package]
+name = "ai-daw-rt-float"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+no_denormals = "0.3"

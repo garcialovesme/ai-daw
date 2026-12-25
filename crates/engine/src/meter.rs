@@ -127,6 +127,30 @@ fn sanitize_gr(value: f32) -> f32 {
 pub struct MeterBank {
     tracks: Box<[MeterSlot]>,
     master: MeterSlot,
+    engine: EngineLoad,
+}
+
+/// How hard the audio callback is working. Written by the audio thread, read by the interface.
+#[derive(Debug, Default)]
+struct EngineLoad {
+    /// Smoothed share of the block time spent rendering (0..1, `f32` bits).
+    average: AtomicU32,
+    /// Worst share since the last read (`f32` bits).
+    peak: AtomicU32,
+    /// Blocks that took longer to render than they last, plus underruns the driver reported.
+    overruns: AtomicU32,
+    /// Length of the most recent device block, in frames.
+    block: AtomicU32,
+}
+
+/// One reading of the engine load.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct LoadValue {
+    pub average: f32,
+    pub peak: f32,
+    /// Total since the application started.
+    pub overruns: u32,
+    pub block_frames: u32,
 }
 
 impl Default for MeterBank {
@@ -141,6 +165,36 @@ impl MeterBank {
         MeterBank {
             tracks: (0..METER_SLOTS).map(|_| MeterSlot::default()).collect(),
             master: MeterSlot::default(),
+            engine: EngineLoad::default(),
+        }
+    }
+
+    /// Record how long one device block took to render, as a share of its duration.
+    #[inline]
+    pub fn publish_load(&self, share: f32, frames: u32) {
+        let share = if share.is_finite() { share.max(0.0) } else { 0.0 };
+        let previous = f32::from_bits(self.engine.average.load(Ordering::Relaxed));
+        let average = previous + 0.05 * (share - previous);
+        self.engine.average.store(average.to_bits(), Ordering::Relaxed);
+        self.engine.peak.fetch_max(share.to_bits(), Ordering::Relaxed);
+        self.engine.block.store(frames, Ordering::Relaxed);
+        if share > 1.0 {
+            self.engine.overruns.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Count an underrun reported by the audio driver.
+    pub fn count_overrun(&self) {
+        self.engine.overruns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Read the engine load and restart the peak.
+    pub fn read_load(&self) -> LoadValue {
+        LoadValue {
+            average: f32::from_bits(self.engine.average.load(Ordering::Relaxed)),
+            peak: f32::from_bits(self.engine.peak.swap(0, Ordering::Relaxed)),
+            overruns: self.engine.overruns.load(Ordering::Relaxed),
+            block_frames: self.engine.block.load(Ordering::Relaxed),
         }
     }
 

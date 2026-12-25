@@ -12,9 +12,9 @@ use ai_daw_host_vst3::{
 use ai_daw_plugin_api::{MidiEvent, PluginKind, ProcessContext, TimedMidiEvent};
 
 fn built(name: &str) -> Option<PathBuf> {
+    // How deep below target/debug tests are depends on the version of Cargo.
     let test = std::env::current_exe().ok()?;
-    let file = test.parent()?.parent()?.join(name);
-    file.exists().then_some(file)
+    test.ancestors().skip(1).take(6).map(|dir| dir.join(name)).find(|file| file.is_file())
 }
 
 /// Puts the bad plug-in where a plug-in of the name `name` would be.

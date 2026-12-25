@@ -38,6 +38,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai-daw-bad-plugin"
+version = "1.9.2"
+dependencies = [
+ "vst3",
+]
+
+[[package]]
 name = "ai-daw-child-guard"
 version = "1.9.2"
 dependencies = [

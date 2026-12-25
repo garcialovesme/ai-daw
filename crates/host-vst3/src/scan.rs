@@ -257,6 +257,7 @@ pub fn load_catalog_plugin_on_host(
 ) -> Result<(Box<dyn Plugin>, Option<EditorHandle>), HostError> {
     match entry.format.as_str() {
         "vst3" => {
+            crate::preflight::check(&entry.path)?;
             let entry = entry.clone();
             let module = entry.path.clone();
             crate::plugin_thread::run_on(&module, crate::plugin_thread::LOAD_TIMEOUT, move || {
@@ -281,6 +282,7 @@ where
 {
     match entry.format.as_str() {
         "vst3" => {
+            crate::preflight::check(&entry.path)?;
             let entry = entry.clone();
             let module = entry.path.clone();
             crate::plugin_thread::run_on(&module, crate::plugin_thread::LOAD_TIMEOUT, move || {
@@ -365,8 +367,12 @@ fn load_vst3_plugin(path: &Path, isolate: bool) -> Result<vst3_host::Plugin, Hos
         .with_process_isolation(isolate)
         .build()
         .map_err(|e| HostError::Load(e.to_string()))?;
-    host.load_plugin(path)
-        .map_err(|e| HostError::Load(e.to_string()))
+    let loaded = host.load_plugin(path).map_err(|e| crate::preflight::load_error(e.to_string()));
+    if !isolate {
+        // A plug-in may bring a crash reporter that puts itself in place of the guard.
+        crate::crash_guard::install();
+    }
+    loaded
 }
 
 fn scan_vst3(extra: &[PathBuf]) -> Vec<ScannedPlugin> {

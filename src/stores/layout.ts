@@ -550,7 +550,7 @@ export const useLayoutStore = defineStore("layout", () => {
     toastTimer = window.setTimeout(() => {
       toast.value = null;
       toastTimer = null;
-    }, 3500);
+    }, Math.max(3500, message.length * 60)); // long ones take longer to read
   }
 
   return {

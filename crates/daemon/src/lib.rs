@@ -42,6 +42,7 @@ pub mod plugin_window_mcp;
 pub mod plugins;
 pub mod preset_files;
 pub mod presets;
+pub mod plugin_safety;
 pub mod quarantine;
 pub mod runtimes;
 pub mod server;

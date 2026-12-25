@@ -53,6 +53,9 @@ fn main() {
 
     eprintln!("VST3 Host Helper Process Started");
 
+    #[cfg(windows)]
+    prepare_windows();
+
     let plugin: SharedPlugin = Arc::new(Mutex::new(None));
 
     #[cfg(target_os = "macos")]
@@ -77,6 +80,26 @@ fn main() {
             let response = handle(command, &plugin, &mut sample_rate, None);
             respond(&mut protocol, &response);
         }
+    }
+}
+
+/// (Added by AI DAW.) Gives plugins the COM apartment they have in the application, without which
+/// some refuse to load, and lets a crash end this process at once, without a dialog.
+#[cfg(windows)]
+fn prepare_windows() {
+    #[link(name = "ole32")]
+    extern "system" {
+        fn OleInitialize(reserved: *mut std::ffi::c_void) -> i32;
+    }
+    extern "system" {
+        fn SetErrorMode(mode: u32) -> u32;
+    }
+    const SEM_FAILCRITICALERRORS: u32 = 1;
+    const SEM_NOGPFAULTERRORBOX: u32 = 2;
+    // SAFETY: plain system calls, made before any plugin is loaded.
+    unsafe {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        OleInitialize(std::ptr::null_mut());
     }
 }
 

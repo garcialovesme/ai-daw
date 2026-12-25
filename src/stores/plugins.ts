@@ -32,6 +32,7 @@ import {
   rescanPlugins,
 } from "@/api/tauri";
 import { useI18n } from "@/i18n";
+import { useLayoutStore } from "@/stores/layout";
 import type {
   BackendParam,
   CatalogPlugin,
@@ -217,6 +218,14 @@ export const usePluginsStore = defineStore("plugins", () => {
     return specs.map((p) => ({ ...p, name: t(SAMPLER_PARAM_LABELS[p.id] ?? p.name) }));
   }
 
+  /** Tells the user why a plug-in stays silent. `error` starts with the code of the reason. */
+  function reportProblem(plugin: string, error: string): void {
+    const { t } = useI18n();
+    const code = /\b(refused|crashed|quarantined|timeout)\|/.exec(error)?.[1];
+    const reason = code ? t(`plugins.problem.${code}`, { name: plugin }) : error.replace(/^.*?\w+\|/, "");
+    useLayoutStore().notify(code ? reason : t("plugins.problem.failed", { name: plugin, error: reason }));
+  }
+
   /** 确保某个插件的参数表已加载（外部插件会向后端要一次，并发请求复用同一个 Promise）。 */
   async function ensureParams(pluginId: string | undefined | null): Promise<void> {
     if (!pluginId) return;
@@ -228,9 +237,10 @@ export const usePluginsStore = defineStore("plugins", () => {
       try {
         const raw = await pluginParams(id);
         params[id] = raw.map(toSpec);
-      } catch {
+      } catch (err) {
         // 加载失败就记成空表，避免每次都重试。
         params[id] = [];
+        reportProblem(name(id), String(err));
       } finally {
         inFlightParams.delete(id);
       }

@@ -125,6 +125,7 @@ fn spawn_editor_ticker(app: tauri::AppHandle) {
         .name("ai-daw-editors".into())
         .spawn(move || loop {
             thread::sleep(EDITOR_TICK);
+            ai_daw_daemon::plugin_safety::report_crashes(&app);
 
             let modules: Vec<std::path::PathBuf> = {
                 let state = app.state::<Arc<AppState>>();
@@ -322,11 +323,13 @@ pub fn run() {
             // 宿主 crate 的日志（哪个插件超时、哪条模块线程卡住）一并进同一份日志。
             ai_daw_host_vst3::set_log_sink(|line| ai_daw_daemon::logging::info(format!("[host] {line}")));
             // 「加载未响应」的插件隔离名单：下次启动不再为它等一次超时。
+            let config_dir = ai_daw_daemon::paths::config_dir(app.handle()).ok();
             ai_daw_daemon::quarantine::init(
-                ai_daw_daemon::paths::config_dir(app.handle())
-                    .ok()
-                    .map(|dir| dir.join("plugin-quarantine.json")),
+                config_dir.as_ref().map(|dir| dir.join("plugin-quarantine.json")),
             );
+            if let Some(dir) = &config_dir {
+                ai_daw_daemon::plugin_safety::init(dir);
+            }
             // CLAP 插件会问宿主「这是主线程吗」——必须在真正的主线程上登记一次。
             ai_daw_host_vst3::mark_main_thread();
             // 还得给它一个「把活派到主线程」的手：CLAP 的 init / 参数枚举 / activate 都只能

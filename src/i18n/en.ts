@@ -67,6 +67,12 @@ const en: Record<string, string> = {
   "plugins.scanSkipped": "{count} plugin(s) failed to scan and were skipped",
   "plugins.scanSkippedHint": "A bad plugin can no longer crash the app. Retry any time; hover a name for the reason.",
   "plugins.scanSkippedRetry": "Rescan",
+  "plugins.problem.refused": "{name} could not start, so it stays silent. Some of its own files or its licence may be missing; installing it with its maker's installer usually fixes that.",
+  "plugins.problem.crashed": "{name} crashed while it was loading, so it has been switched off. Rescan plugins to try it again.",
+  "plugins.problem.quarantined": "{name} caused a crash or stopped responding earlier, so it is switched off. Rescan plugins to try it again.",
+  "plugins.problem.timeout": "{name} did not respond while loading, so it has been switched off. Rescan plugins to try it again.",
+  "plugins.problem.failed": "{name} could not be loaded: {error}",
+  "plugins.problem.crashedInUse": "{name} crashed and is now silent. Save your project and restart the app.",
 
   // ---- 面板 ----
   "panel.loadFailed": "Load failed: {error}",

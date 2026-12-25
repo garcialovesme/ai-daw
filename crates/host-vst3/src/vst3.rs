@@ -37,6 +37,8 @@ pub struct Vst3EditorHandle {
     inner: Arc<Mutex<vst3_host::Plugin>>,
     /// 创建这个实例的模块（据此把销毁派发回那条线程）；拿不到就是 `None`（就地释放）。
     module: Option<std::path::PathBuf>,
+    /// Set once the module has crashed; its code must not run after that.
+    crash: Option<Arc<crate::crash_guard::Crash>>,
     params: Arc<Vec<ParamMeta>>,
     presets: Arc<Vec<(FactoryPreset, Vst3PresetTarget)>>,
 }
@@ -78,10 +80,15 @@ impl Vst3EditorHandle {
     ) -> Self {
         Self {
             inner: Arc::new(Mutex::new(plugin)),
+            crash: module.as_deref().and_then(crate::plugin_thread::crash_flag),
             module,
             params,
             presets,
         }
+    }
+
+    fn has_crashed(&self) -> bool {
+        self.crash.as_ref().is_some_and(|crash| crash.happened())
     }
 
     /// 裸共享指针：`vst3_host::PluginWindow` 只认这个类型。
@@ -624,7 +631,11 @@ impl Vst3HostedPlugin {
         key: Option<&[&[f32]]>,
     ) {
         let frames = audio.first().map_or(0, |c| c.len());
-        if !self.started || frames == 0 || audio.len() < ENGINE_CHANNELS {
+        if !self.started
+            || frames == 0
+            || audio.len() < ENGINE_CHANNELS
+            || self.inner.has_crashed()
+        {
             return;
         }
 

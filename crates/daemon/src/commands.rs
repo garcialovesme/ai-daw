@@ -4172,7 +4172,7 @@ pub fn plugin_scan_status(state: State<'_, Arc<AppState>>) -> PluginScanStatus {
         skipped.push(SkippedPlugin {
             path: entry.path,
             reason: format!(
-                "上次加载未响应，已隔离（{}）。重新扫描插件即可重试",
+                "上次加载出错，已隔离（{}）。重新扫描插件即可重试",
                 entry.reason
             ),
         });
@@ -4288,22 +4288,50 @@ pub(crate) fn refresh_soundfont_registry(state: &AppState) {
     state.audio.set_catalog(state.catalog_snapshot());
 }
 
+/// Why an external plug-in cannot be used: a code for the interface to choose its words by, and
+/// the details.
+pub(crate) struct PluginProblem {
+    code: &'static str,
+    message: String,
+}
+
+impl PluginProblem {
+    fn new(code: &'static str, message: String) -> Self {
+        Self { code, message }
+    }
+}
+
+impl std::fmt::Display for PluginProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<PluginProblem> for String {
+    fn from(problem: PluginProblem) -> Self {
+        problem.message
+    }
+}
+
 /// 确保已扫描外部插件的参数表与描述符已缓存（并发时等待正在进行的加载，避免重复实例化）。
 fn ensure_loaded_plugin_info(
     catalog: &[CatalogPlugin],
     plugin_id: &str,
-) -> Result<Arc<crate::plugins::LoadedPlugin>, String> {
+) -> Result<Arc<crate::plugins::LoadedPlugin>, PluginProblem> {
     if let Some(info) = crate::plugins::loaded_info(plugin_id) {
         return Ok(info);
     }
     let entry = catalog
         .iter()
         .find(|e| e.id == plugin_id)
-        .ok_or_else(|| format!("未知插件：{plugin_id}"))?;
+        .ok_or_else(|| PluginProblem::new("unknown", format!("未知插件：{plugin_id}")))?;
     if let Some(blocked) = crate::quarantine::get(&entry.path) {
-        return Err(format!(
-            "插件「{}」上次加载未响应，已隔离；重新扫描插件即可重试（{}）",
-            entry.name, blocked.reason
+        return Err(PluginProblem::new(
+            "quarantined",
+            format!(
+                "插件「{}」上次加载出错，已隔离；重新扫描插件即可重试（{}）",
+                entry.name, blocked.reason
+            ),
         ));
     }
     // 音频线程可能正在同一条模块线程上加载该插件（Kontakt 8 要 5–8 秒）：等它完成即可命中缓存。
@@ -4321,9 +4349,12 @@ fn ensure_loaded_plugin_info(
     ai_daw_host_vst3::inspect_catalog_plugin(entry, move |plugin| {
         crate::plugins::remember_loaded_plugin(&id_for_cache, plugin);
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|error| {
+        crate::plugin_safety::note_failure(&entry.path, &entry.name, &error);
+        PluginProblem::new(error.code(), error.to_string())
+    })?;
     crate::plugins::loaded_info(plugin_id)
-        .ok_or_else(|| format!("插件「{}」未返回元数据", entry.name))
+        .ok_or_else(|| PluginProblem::new("failed", format!("插件「{}」未返回元数据", entry.name)))
 }
 
 /// 取某个插件的参数表（内置插件从注册表拿，外部插件按目录加载）。
@@ -4333,7 +4364,7 @@ fn ensure_loaded_plugin_info(
 pub(crate) fn plugin_params_with(
     catalog: &[CatalogPlugin],
     plugin_id: &str,
-) -> Result<Vec<ParamInfo>, String> {
+) -> Result<Vec<ParamInfo>, PluginProblem> {
     if let Some(plugin) = crate::plugins::builtin_instance(plugin_id) {
         return Ok(plugin.params());
     }
@@ -4372,7 +4403,7 @@ pub(crate) fn plugin_factory_presets_with(
     }
     if let Some(blocked) = crate::quarantine::get(&entry.path) {
         return Err(format!(
-            "插件「{}」上次加载未响应，已隔离；重新扫描插件即可重试（{}）",
+            "插件「{}」上次加载出错，已隔离；重新扫描插件即可重试（{}）",
             entry.name, blocked.reason
         ));
     }
@@ -4397,7 +4428,7 @@ pub(crate) fn format_plugin_param_with(
         .ok_or_else(|| format!("未知插件：{plugin_id}"))?;
     if let Some(blocked) = crate::quarantine::get(&entry.path) {
         return Err(format!(
-            "插件「{}」上次加载未响应，已隔离；重新扫描插件即可重试（{}）",
+            "插件「{}」上次加载出错，已隔离；重新扫描插件即可重试（{}）",
             entry.name, blocked.reason
         ));
     }
@@ -4550,7 +4581,10 @@ pub async fn plugin_params(
     plugin_id: String,
 ) -> Result<Vec<ParamInfo>, String> {
     let catalog = state.catalog_snapshot();
-    crate::tauri_api::async_runtime::spawn_blocking(move || plugin_params_with(&catalog, &plugin_id))
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        plugin_params_with(&catalog, &plugin_id)
+            .map_err(|problem| format!("{}|{}", problem.code, problem.message))
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -5052,7 +5086,7 @@ fn wait_for_matching_editor_slot(
         if let Some(entry) = &catalog_entry {
             if let Some(blocked) = crate::quarantine::get(&entry.path) {
                 return Err(format!(
-                    "插件「{}」上次加载未响应，已隔离：{}",
+                    "插件「{}」上次加载出错，已隔离：{}",
                     entry.name, blocked.reason
                 ));
             }

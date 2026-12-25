@@ -67,6 +67,12 @@ const zh: Record<string, string> = {
   "plugins.scanSkipped": "{count} 个插件扫描失败，已跳过",
   "plugins.scanSkippedHint": "坏插件不会再让应用崩溃；可重试，失败原因见插件名悬停提示",
   "plugins.scanSkippedRetry": "重新扫描",
+  "plugins.problem.refused": "{name} 无法启动，因此没有声音。可能缺少它自己的文件或授权，用官方安装程序重新安装通常可以解决。",
+  "plugins.problem.crashed": "{name} 加载时崩溃，已停用。重新扫描插件即可重试。",
+  "plugins.problem.quarantined": "{name} 之前崩溃或无响应，已停用。重新扫描插件即可重试。",
+  "plugins.problem.timeout": "{name} 加载时没有响应，已停用。重新扫描插件即可重试。",
+  "plugins.problem.failed": "{name} 加载失败：{error}",
+  "plugins.problem.crashedInUse": "{name} 已崩溃，现在没有声音。请保存工程并重启应用。",
 
   // ---- 面板 ----
   "panel.loadFailed": "加载失败：{error}",

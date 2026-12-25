@@ -7,6 +7,7 @@
 
 pub mod au;
 pub mod clap;
+pub mod crash_guard;
 pub mod diag;
 pub mod dispatch;
 pub mod editor;
@@ -14,6 +15,7 @@ pub mod error;
 pub mod module_pin;
 pub mod native_window;
 pub mod plugin_thread;
+pub mod preflight;
 pub mod scan;
 pub mod vst3;
 
@@ -26,7 +28,7 @@ pub use editor::{EditorHandle, PluginEditorWindow};
 pub use error::HostError;
 pub use native_window::NativeWindow;
 pub use plugin_thread::{
-    is_wedged, post_on, post_service, run_on, EDITOR_OPEN_TIMEOUT, EDITOR_TIMEOUT, LOAD_TIMEOUT,
+    is_wedged, post_on, take_crashed, post_service, run_on, EDITOR_OPEN_TIMEOUT, EDITOR_TIMEOUT, LOAD_TIMEOUT,
     STATE_TIMEOUT,
 };
 pub use scan::{

@@ -89,6 +89,9 @@ pub fn shutdown_plugins(state: &AppState) {
         let _ = ai_daw_host_vst3::run_on(&module, MODULE_TIMEOUT, || {});
     }
 
+    // What plug-ins still do while the process ends is no reason to leave them out next time.
+    ai_daw_host_vst3::crash_guard::disarm();
+
     if !audio_released {
         crate::logging::info("[exit] 音频线程未在超时内释放宿主（照常退出）");
     }

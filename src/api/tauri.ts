@@ -1866,6 +1866,12 @@ export function setEffectParam(
   return invoke<Project>("set_effect_param", { track, index, param, value });
 }
 
+/** Subscribes to crashes of plug-ins in use; the name of the plug-in is passed. */
+export function onPluginCrashed(handler: (name: string) => void): Promise<UnlistenFn> {
+  if (mockEnabled()) return Promise.resolve(() => {});
+  return listen<string>("engine://plugin-crashed", (event) => handler(event.payload));
+}
+
 /** 订阅插件扫描完成事件（启动时后台扫描结束会推送一次）。 */
 export function onPluginsEvent(handler: (plugins: CatalogPlugin[]) => void): Promise<UnlistenFn> {
   if (mockEnabled()) return Promise.resolve(() => {});

@@ -3215,7 +3215,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             }
             // 参数拿不到不该挡住「它是什么」——降级给出原因，描述照常返回。
             Err(err) => {
-                map.insert("params_error".into(), serde_json::json!(err));
+                map.insert("params_error".into(), serde_json::json!(err.to_string()));
             }
         }
         map.insert(

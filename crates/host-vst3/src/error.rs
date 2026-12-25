@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 /// 宿主操作错误。
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum HostError {
     /// 扫描失败（目录不可读等）。
     #[error("插件扫描失败：{0}")]
@@ -28,4 +28,29 @@ pub enum HostError {
     /// 卡住，后续操作直接失败，别的插件照常工作。
     #[error("插件没有响应（{0}）")]
     Timeout(String),
+    /// The plug-in answered that it cannot start, usually because files its installer puts
+    /// elsewhere, or its licence, are missing.
+    #[error("插件拒绝启动，可能缺少它自己的文件或授权，请用官方安装程序重新安装（{0}）")]
+    Refused(String),
+    /// The plug-in crashed, in a trial run or on its own thread. The application goes on
+    /// without it.
+    #[error("插件崩溃（{0}）")]
+    Crashed(String),
+}
+
+impl HostError {
+    /// A stable name for the kind of error, for the interface to choose its own words by.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Refused(_) => "refused",
+            Self::Crashed(_) => "crashed",
+            Self::Timeout(_) => "timeout",
+            _ => "failed",
+        }
+    }
+
+    /// Whether the plug-in should be left alone until the user asks for it again.
+    pub fn is_dangerous(&self) -> bool {
+        matches!(self, Self::Timeout(_) | Self::Crashed(_))
+    }
 }

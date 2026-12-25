@@ -30,9 +30,7 @@
 //!   所以 [`run_on`] 退化成「派发到主线程」，行为与改动前一致。
 //! - **Linux**：没有实测过，同样退化成主线程派发。
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::error::HostError;
@@ -59,11 +57,13 @@ pub const EDITOR_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// 读一次插件内部状态（重建播放器前的抢救）最多等多久。
 pub const STATE_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(target_os = "windows")]
 /// 把模块路径规整成查表用的键（拿不到 canonical 就用原样）。
 fn module_key(module: &Path) -> PathBuf {
     std::fs::canonicalize(module).unwrap_or_else(|_| module.to_path_buf())
 }
 
+#[cfg(target_os = "windows")]
 /// 模块的短名字（日志 / 线程名用）。
 fn module_label(module: &Path) -> String {
     module
@@ -72,16 +72,17 @@ fn module_label(module: &Path) -> String {
         .unwrap_or_else(|| module.display().to_string())
 }
 
-pub use imp::{is_wedged, post_on, post_service, release_on, run_on};
+pub use imp::{crash_flag, is_wedged, post_on, post_service, release_on, run_on, take_crashed};
 
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
 
+    use std::collections::HashMap;
     use std::ptr;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::sync::mpsc::{self, Sender};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::thread;
     use std::time::Instant;
 
@@ -101,6 +102,9 @@ mod imp {
         PM_NOREMOVE, PM_REMOVE, QS_ALLINPUT, WM_QUIT,
     };
 
+    /// How often a caller waiting for a plug-in looks whether it has crashed.
+    const CRASH_POLL: Duration = Duration::from_millis(50);
+
     type Task = Box<dyn FnOnce() + Send + 'static>;
 
     /// 一条插件线程，以及它的任务队列与健康状态。
@@ -118,6 +122,8 @@ mod imp {
         outstanding: AtomicUsize,
         /// 上一次等待超时：线程可能卡在插件的某次调用里。
         wedged: AtomicBool,
+        /// The plug-in crashed on this thread, which is parked for good. See `crash_guard`.
+        crash: Arc<crate::crash_guard::Crash>,
         /// 是否已经排了一个「服务窗口」任务（避免 ticker 每 80ms 堆积）。
         service_queued: AtomicBool,
     }
@@ -171,6 +177,7 @@ mod imp {
             id: AtomicU32::new(0),
             outstanding: AtomicUsize::new(0),
             wedged: AtomicBool::new(false),
+            crash: Arc::default(),
             service_queued: AtomicBool::new(false),
         });
 
@@ -190,6 +197,8 @@ mod imp {
                 }
                 let id = unsafe { GetCurrentThreadId() };
                 for_thread.id.store(id, Ordering::Release);
+                crate::crash_guard::install();
+                crate::crash_guard::watch_this_thread(Arc::clone(&for_thread.crash));
                 let _ = ready_tx.send(id);
 
                 'outer: loop {
@@ -271,6 +280,9 @@ mod imp {
         if host.is_current() {
             return Ok(task());
         }
+        if let Some(what) = host.crash.what() {
+            return Err(HostError::Crashed(what));
+        }
         if host.wedged.load(Ordering::Acquire) {
             return Err(HostError::Timeout(format!(
                 "{}：上一次调用仍未返回，不再排队等待",
@@ -296,9 +308,23 @@ mod imp {
         host.wake();
 
         let started = Instant::now();
-        match rx.recv_timeout(timeout) {
-            Ok(value) => Ok(value),
-            Err(_) => {
+        let received = loop {
+            let left = timeout.saturating_sub(started.elapsed());
+            match rx.recv_timeout(left.min(CRASH_POLL)) {
+                Ok(value) => break Some(value),
+                Err(_) => {
+                    if let Some(what) = host.crash.what() {
+                        return Err(HostError::Crashed(what));
+                    }
+                    if left <= CRASH_POLL {
+                        break None;
+                    }
+                }
+            }
+        };
+        match received {
+            Some(value) => Ok(value),
+            None => {
                 host.wedged.store(true, Ordering::Release);
                 Err(HostError::Timeout(format!(
                     "{}：等了 {} 秒仍未返回（插件卡在构造 / 界面 / 模态框上）",
@@ -348,7 +374,7 @@ mod imp {
             task();
             return;
         }
-        if host.wedged.load(Ordering::Acquire) {
+        if host.wedged.load(Ordering::Acquire) || host.crash.happened() {
             return;
         }
         if host.service_queued.swap(true, Ordering::AcqRel) {
@@ -401,7 +427,23 @@ mod imp {
             .lock()
             .ok()
             .and_then(|map| map.get(&module_key(module)).map(Arc::clone))
-            .is_some_and(|host| host.wedged.load(Ordering::Acquire))
+            .is_some_and(|host| host.wedged.load(Ordering::Acquire) || host.crash.happened())
+    }
+
+    /// Tells whether `module` has crashed on its thread, for the audio thread to look at.
+    pub fn crash_flag(module: &Path) -> Option<Arc<crate::crash_guard::Crash>> {
+        let map = registry().lock().ok()?;
+        map.get(&module_key(module)).map(|host| Arc::clone(&host.crash))
+    }
+
+    /// The modules that have crashed on their threads since the last call, and where.
+    pub fn take_crashed() -> Vec<(PathBuf, String)> {
+        let Ok(map) = registry().lock() else {
+            return Vec::new();
+        };
+        map.iter()
+            .filter_map(|(module, host)| Some((module.clone(), host.crash.take_unreported()?)))
+            .collect()
     }
 }
 
@@ -434,6 +476,14 @@ mod imp {
 
     pub fn is_wedged(_module: &Path) -> bool {
         false
+    }
+
+    pub fn crash_flag(_module: &Path) -> Option<std::sync::Arc<crate::crash_guard::Crash>> {
+        None
+    }
+
+    pub fn take_crashed() -> Vec<(PathBuf, String)> {
+        Vec::new()
     }
 }
 
@@ -484,6 +534,28 @@ mod tests {
             "另一个模块不该被卡住的模块拖住（用了 {:?}）",
             at.elapsed()
         );
+    }
+
+    /// A crash on a module's thread is the end of that module, not of the application.
+    #[test]
+    fn a_crash_on_a_module_thread_is_contained() {
+        let bad = fake("aidaw-test-crash.vst3");
+        let healthy = fake("aidaw-test-crash-other.vst3");
+
+        let at = Instant::now();
+        let crashed = run_on(&bad, Duration::from_secs(20), || {
+            // SAFETY: none; this is the crash.
+            unsafe { std::ptr::write_volatile(8 as *mut u32, 1) }
+        });
+        assert!(matches!(crashed, Err(HostError::Crashed(_))), "{crashed:?}");
+        assert!(at.elapsed() < Duration::from_secs(5), "the caller should hear of it at once");
+
+        assert!(matches!(run_on(&bad, Duration::from_secs(2), || ()), Err(HostError::Crashed(_))));
+        assert_eq!(run_on(&healthy, Duration::from_secs(2), || 42).expect("unaffected"), 42);
+
+        let reported = take_crashed();
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        assert!(take_crashed().is_empty(), "a crash is reported once");
     }
 
     /// 同一个模块始终落在同一条线程上（JUCE 的「消息线程」依赖这一点）。

@@ -1340,8 +1340,12 @@ impl PluginImpl {
             if init_result != kResultOk {
                 // A component that failed to initialize must NOT be terminated (terminate pairs
                 // with a *successful* initialize), and must certainly not be driven on through
-                // activateBus/setActive/process — so bail before anything else touches it. The
-                // ComPtr releases it here and the module unloads as this frame unwinds.
+                // activateBus/setActive/process — so bail before anything else touches it.
+                //
+                // Nor is it released (ai-daw patch): destructors are rarely tested on an object
+                // that never initialized. Pigments 4.1.1 crashes there, taking the host with it.
+                // The object, all it may point to and its module stay for the process's life.
+                std::mem::forget((component, factory, host_ctx, host_app, module));
                 return Err(Error::PluginLoadFailed(format!(
                     "IComponent::initialize failed: {init_result:#x}"
                 )));
@@ -4709,6 +4713,8 @@ impl PluginImpl {
         let init_result = controller.initialize(context);
         if init_result != kResultOk {
             log::warn!("Failed to initialize controller: {:#x}", init_result);
+            // Not released, for the same reason as a component that failed to initialize.
+            std::mem::forget(controller);
             return Ok(None);
         }
 

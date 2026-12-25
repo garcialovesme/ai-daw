@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ai_daw_engine::model::Project;
 use ai_daw_engine::registry::{missing_plugin, PluginRegistry, PluginSlot};
-use ai_daw_host_vst3::{CatalogPlugin, HostError};
+use ai_daw_host_vst3::CatalogPlugin;
 use ai_daw_instruments::sampler::{self, Sample, Sampler};
 
 use crate::audio::EditorSlot;
@@ -231,7 +231,7 @@ fn build_registry_with(
                     ));
                     if let Some(warnings) = &warnings {
                         warnings.lock().unwrap().push(format!(
-                            "插件「{display_name}」（{fallback_id}）上次加载未响应，已隔离并按静音处理：{}",
+                            "插件「{display_name}」（{fallback_id}）上次加载出错，已隔离并按静音处理：{}",
                             blocked.reason
                         ));
                     }
@@ -270,13 +270,9 @@ fn build_registry_with(
                     if !isolate_vst3 {
                         record_load_error(track.0, slot, &plugin_id, err.to_string());
                     }
-                    // 超时 = 插件卡死：记进隔离名单，下次启动不再为它等待。
-                    if matches!(err, HostError::Timeout(_)) && !isolate_vst3 {
-                        crate::quarantine::note(
-                            &entry.path,
-                            &display_name,
-                            &err.to_string(),
-                        );
+                    // 超时 = 插件卡死，崩溃同理：记进隔离名单，下次启动不再碰它。
+                    if !isolate_vst3 {
+                        crate::plugin_safety::note_failure(&entry.path, &display_name, &err);
                     }
                     crate::logging::info(format!("插件「{display_name}」加载失败：{err}"));
                     // 一个坏插件只让**这条轨道**静音；把原因留给调用方（MCP 会写进分析结果）。

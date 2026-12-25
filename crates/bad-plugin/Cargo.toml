@@ -1,0 +1,15 @@
+[package]
+name = "ai-daw-bad-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# A VST3 plug-in that misbehaves on request, for the tests of `host-vst3`. Never shipped.
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+test = false
+
+[dependencies]
+vst3 = "0.3"

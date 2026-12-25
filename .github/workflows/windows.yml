@@ -15,10 +15,45 @@ permissions:
   contents: read
 
 jobs:
+  # Plug-ins on a real Windows: ones that crash must not end the process, ones that work must
+  # make a sound.
+  plugins:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Get two free synthesizers
+        run: |
+          curl -fsSLo dexed.zip https://github.com/asb2m10/dexed/releases/download/v1.0.1/dexed-1.0.1-win.zip
+          curl -fsSLo surge.zip https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-win64-1.3.4-pluginsonly.zip
+          7z x -y -oreal dexed.zip > /dev/null
+          7z x -y -oreal surge.zip > /dev/null
+          find real -iname '*.vst3' -prune
+
+      - run: cargo build -p ai-daw-bad-plugin -p ai-daw-vst3-helper
+
+      - name: Test
+        run: |
+          dexed=$(find real -iname 'dexed.vst3' -prune | head -1)
+          surge=$(find real -iname 'surge xt.vst3' -prune | head -1)
+          test -n "$dexed" && test -n "$surge"
+          export AIDAW_REAL_VST3="$(cygpath -wa "$dexed");$(cygpath -wa "$surge")"
+          cargo test -p ai-daw-host-vst3 -- --nocapture
+
   build:
     runs-on: windows-latest
     env:
       AIDAW_TARGET: x86_64-pc-windows-msvc
+      # Symbols, kept next to the installer, to make sense of crash dumps.
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      CARGO_PROFILE_RELEASE_STRIP: none
     steps:
       - uses: actions/checkout@v4
 
@@ -53,3 +88,8 @@ jobs:
           name: ai-daw-windows-setup
           path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-daw-windows-symbols
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/*.pdb

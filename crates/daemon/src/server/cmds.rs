@@ -210,8 +210,8 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
         value(out)
     },
     "session_edit" => |app, args| {
-        let command: ai_daw_engine::command::Command = take(&args, "command")?;
-        value(crate::commands::session_edit(app.state::<Arc<AppState>>(), command))
+        let commands: Vec<ai_daw_engine::command::Command> = take(&args, "commands")?;
+        value(crate::commands::session_edit(app.state::<Arc<AppState>>(), commands))
     },
     "session_launch" => |app, args| {
         let items: Vec<(u64, Option<u64>)> = take(&args, "items")?;

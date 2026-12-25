@@ -119,6 +119,8 @@ export interface AudioSource {
   rate?: number;
   /** 升降调（半音，0 = 不变，正 = 升高）。改它只变调，不改时长。缺省 = 0。 */
   pitch_semitones?: number;
+  /** Tempo of the material (BPM). When set, the clip follows the project tempo. */
+  warp_bpm?: number;
 }
 
 /** 片段：MIDI（`notes`）或音频（`audio`）。 */
@@ -176,12 +178,41 @@ export interface MeterValue {
 export interface TrackMeter {
   track: number;
   value: MeterValue;
+  /** What the track is playing from the Session View. */
+  launch: LaunchState;
+}
+
+/** Session View state of one track. */
+export interface LaunchState {
+  /** The track plays from the Session View and ignores its arrangement. */
+  engaged: boolean;
+  /** Clip that is sounding. */
+  playing: number | null;
+  /** Clip waiting for the launch grid. */
+  queued: number | null;
+  /** The sounding clip stops at the next grid line. */
+  stop_queued: boolean;
+  /** Position within the sounding clip (0..1). */
+  progress: number;
+}
+
+/** How hard the audio callback is working. */
+export interface EngineLoad {
+  /** Smoothed share of the block time spent rendering (0..1). */
+  average: number;
+  /** Worst share since the last read. */
+  peak: number;
+  /** Blocks that were late since the device was opened. */
+  overruns: number;
+  /** Frames per block. */
+  block_frames: number;
 }
 
 /** 一次 `mixer_meters` 轮询的结果。 */
 export interface MeterSnapshot {
   master: MeterValue;
   tracks: TrackMeter[];
+  engine: EngineLoad;
 }
 
 /** 一路发送（aux send）：把本轨推子后的信号按增益送进目标轨道。 */
@@ -331,7 +362,50 @@ export interface Project {
   sections?: Section[];
   /** 音符级标签；键是 `"track:clip:id"`，空时后端不写这个键。 */
   note_tags?: Record<string, NoteTag>;
+  /** Session View; absent while it is empty. */
+  session?: Session;
 }
+
+/** When a launched clip starts, relative to the beat grid. */
+export type LaunchQuantize = "none" | { bars: number } | { beats: number };
+
+/** A filled slot of the Session View. The clip's `start` is not used. */
+export interface SessionSlot {
+  track: number;
+  /** Row, from 0. */
+  scene: number;
+  clip: Clip;
+  name?: string;
+  /** Repeat until stopped; absent = yes. */
+  looped?: boolean;
+}
+
+/** The Session View. Empty and default fields are left out by the backend. */
+export interface Session {
+  scenes?: { name?: string }[];
+  slots?: SessionSlot[];
+  /** Absent = one bar. */
+  quantize?: LaunchQuantize;
+}
+
+/** What to put into a slot. The backend assigns the clip id unless the clip is already there. */
+export interface SlotContent {
+  clip: Clip;
+  name: string;
+  looped: boolean;
+}
+
+/** Edits accepted by `session_edit`; the serialized form of the engine's commands. */
+export type SessionCommand =
+  | { SetSlot: { track: number; scene: number; slot: SlotContent | null } }
+  | { MoveSlot: { track: number; scene: number; toTrack: number; toScene: number } }
+  | { InsertScene: { at: number } }
+  | { RemoveScene: { at: number } }
+  | { RenameScene: { scene: number; name: string } }
+  | { SetLaunchQuantize: LaunchQuantize }
+  | { SetClipWarp: { track: number; clip: number; bpm: number | null } }
+  | { AddMidiClip: { track: number; start: number; length: number; notes: Note[] } }
+  | { AddAudioClip: { track: number; start: number; length: number; source: AudioSource } };
 
 /** 音符级标签：装饰音 / 奏法。 */
 export interface NoteTag {

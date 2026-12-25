@@ -11,7 +11,7 @@
  *
  * 宽度固定：名字再长也只截断，不会把通道条撑宽（`min-width: 0` + 省略号）。
  */
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { MusicalNoteIcon, SpeakerWaveIcon, RectangleStackIcon } from "@heroicons/vue/24/outline";
 import Md3Slider from "@/components/common/Md3Slider.vue";
 import Tooltip from "@/components/common/Tooltip.vue";
@@ -22,7 +22,7 @@ import { useLayoutStore } from "@/stores/layout";
 import { usePluginsStore } from "@/stores/plugins";
 import { useMetersStore } from "@/stores/meters";
 import { trackHue } from "@/utils/trackColor";
-import { capturePointer } from "@/utils/pointer";
+import { useChannelMix } from "@/composables/useChannelMix";
 import { useI18n } from "@/i18n";
 import type { MixerChannel, PluginInstance } from "@/api/types";
 
@@ -36,11 +36,6 @@ const meters = useMetersStore();
 /** 推子旁边的刻度（dB）：只画 6 dB 一档，0 以上留空。 */
 const SCALE = [0, -6, -12, -18, -24, -30, -36, -42, -48, -54];
 
-/** 与引擎 `MixerChannel` 的夹紧范围保持一致。 */
-const MIN_DB = -60;
-const MAX_DB = 12;
-/** 推子的量化步长（dB）。 */
-const STEP_DB = 0.5;
 /** 主输出在草稿状态里的哨兵 id。 */
 const MASTER = -1;
 
@@ -158,131 +153,23 @@ function sendGain(s: { gain: number }): string {
   return `${s.gain > 0 ? "+" : ""}${s.gain.toFixed(1)}`;
 }
 
-// ---- 推子拖动 ----
+const {
+  MIN_DB,
+  MAX_DB,
+  shownGain,
+  shownPan,
+  faderRatio,
+  beginGainDrag,
+  onGainMove,
+  resetGain,
+  onPanInput,
+  onPanCommit,
+  toggleMute,
+  toggleSolo,
+} = useChannelMix();
 
-/** 正在拖动的通道；拖动期间显示草稿值而不是工程值。 */
-const dragging = ref<number | null>(null);
-const draft = reactive({ gain_db: 0, pan: 0 });
-
-function shownGain(s: Strip): number {
-  return dragging.value === s.id ? draft.gain_db : s.mix.gain_db;
-}
-
-/** 拖动中的声像草稿（否则滑块的把手不会跟手）。 */
-function shownPan(s: Strip): number {
-  return dragging.value === s.id ? draft.pan : s.mix.pan;
-}
-
-/** 增益（dB）→ 推子位置（0..1）。 */
-function faderRatio(db: number): number {
-  const clamped = Math.min(MAX_DB, Math.max(MIN_DB, db));
-  return (clamped - MIN_DB) / (MAX_DB - MIN_DB);
-}
-
-function clampDb(db: number): number {
-  return Math.min(MAX_DB, Math.max(MIN_DB, Math.round(db / STEP_DB) * STEP_DB));
-}
-
-/** 相对拖动的起点：记录按下时的指针位置与增益，避免按下瞬间跳变。 */
-const dragBase = reactive({ startY: 0, gain_db: 0, height: 1 });
-
-/** 把草稿值推给音频线程（只影响监听，不写工程）。 */
-function monitor(s: Strip): void {
-  if (s.master) return;
-  void store.monitorMix(s.id, {
-    gain_db: draft.gain_db,
-    pan: draft.pan,
-    mute: s.mix.mute,
-    solo: s.mix.solo,
-  });
-}
-
-function beginGainDrag(e: PointerEvent, s: Strip): void {
-  if (e.button !== 0) return;
-  const el = e.currentTarget as HTMLElement;
-  capturePointer(el, e.pointerId);
-  dragging.value = s.id;
-  draft.gain_db = s.mix.gain_db;
-  draft.pan = s.mix.pan;
-  dragBase.startY = e.clientY;
-  dragBase.gain_db = s.mix.gain_db;
-  dragBase.height = Math.max(1, el.getBoundingClientRect().height);
-}
-
-function applyGainPointer(s: Strip, clientY: number): void {
-  // 相对拖动：指针上移 = 增益变大。推子不因按下位置而跳变（与主流 DAW 一致）。
-  const delta = ((dragBase.startY - clientY) / dragBase.height) * (MAX_DB - MIN_DB);
-  const next = clampDb(dragBase.gain_db + delta);
-  if (next === draft.gain_db) return;
-  draft.gain_db = next;
-  monitor(s);
-}
-
-function onGainMove(e: PointerEvent, s: Strip): void {
-  if (dragging.value !== s.id) return;
-  applyGainPointer(s, e.clientY);
-}
-
-async function endGainDrag(): Promise<void> {
-  const id = dragging.value;
-  if (id === null) return;
-  const s = strips.value.find((x) => x.id === id);
-  try {
-    if (!s) return;
-    if (s.master) await store.setMasterGain(draft.gain_db);
-    else await store.setGain(s.id, draft.gain_db);
-  } catch (err) {
-    layout.notify(i18n.t("error.setGain", { error: String(err) }));
-  } finally {
-    dragging.value = null;
-  }
-}
-
-// 指针可能在推子之外松开（尤其在捕获失败时），因此结束事件挂在 window 上。
-onMounted(() => {
-  window.addEventListener("pointerup", endGainDrag);
-  window.addEventListener("pointercancel", endGainDrag);
-  meters.start();
-});
-onUnmounted(() => {
-  window.removeEventListener("pointerup", endGainDrag);
-  window.removeEventListener("pointercancel", endGainDrag);
-  meters.stop();
-});
-
-/** 声像滑块：拖动时监听，松手提交。 */
-function onPanInput(s: Strip, value: number): void {
-  dragging.value = s.id;
-  draft.gain_db = s.mix.gain_db;
-  draft.pan = value;
-  monitor(s);
-}
-
-async function onPanCommit(s: Strip, value: number): Promise<void> {
-  try {
-    await store.setPan(s.id, value);
-  } catch (err) {
-    layout.notify(i18n.t("error.setPan", { error: String(err) }));
-  } finally {
-    dragging.value = null;
-  }
-}
-
-async function toggleMute(s: Strip): Promise<void> {
-  try {
-    await store.setMute(s.id, !s.mix.mute);
-  } catch (err) {
-    layout.notify(i18n.t("error.toggleMute", { error: String(err) }));
-  }
-}
-
-async function toggleSolo(s: Strip): Promise<void> {
-  try {
-    await store.setSolo(s.id, !s.mix.solo);
-  } catch (err) {
-    layout.notify(i18n.t("error.toggleSolo", { error: String(err) }));
-  }
-}
+onMounted(() => meters.start());
+onUnmounted(() => meters.stop());
 </script>
 
 <template>
@@ -405,6 +292,7 @@ async function toggleSolo(s: Strip): Promise<void> {
             :aria-valuenow="s.mix.gain_db"
             @pointerdown="beginGainDrag($event, s)"
             @pointermove="onGainMove($event, s)"
+            @dblclick="resetGain(s)"
           >
             <div class="fader-rail" />
             <div class="fader-fill" :style="{ height: `${faderRatio(shownGain(s)) * 100}%` }" />

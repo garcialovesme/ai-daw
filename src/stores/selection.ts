@@ -14,13 +14,22 @@
  */
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import type { Clip, Note, Track } from "@/api/types";
+import type { Clip, Note, Project, SessionSlot, Track } from "@/api/types";
 import { useProjectStore } from "@/stores/project";
 
 /** 片段选择项（轨道 + 片段）。 */
 export interface ClipSel {
   track: number;
   clip: number;
+}
+
+/** A clip of the timeline or of the Session View; `null` when it no longer exists. */
+function findClip(project: Project | null, track: Track, clip: number): Clip | null {
+  return (
+    track.clips.find((c) => c.id === clip) ??
+    project?.session?.slots?.find((s) => s.track === track.id && s.clip.id === clip)?.clip ??
+    null
+  );
 }
 
 export const useSelectionStore = defineStore("selection", () => {
@@ -41,8 +50,16 @@ export const useSelectionStore = defineStore("selection", () => {
   const clip = computed<Clip | null>(() => {
     const t = track.value;
     if (!t || clipId.value === null) return null;
-    return t.clips.find((c) => c.id === clipId.value) ?? null;
+    return findClip(project.project, t, clipId.value);
   });
+
+  /** The Session View slot the selected clip sits in; `null` for clips on the timeline. */
+  const slot = computed<SessionSlot | null>(
+    () =>
+      project.project?.session?.slots?.find(
+        (s) => s.track === trackId.value && s.clip.id === clipId.value,
+      ) ?? null,
+  );
 
   /** 主选音符在片段内的序号（多选时为最后点选的那个）。 */
   const primaryNoteIndex = computed(() => noteIndices.value.at(-1) ?? null);
@@ -79,7 +96,8 @@ export const useSelectionStore = defineStore("selection", () => {
       return;
     }
     const t = project.project?.tracks.find((x) => x.id === id);
-    const stillValid = t?.clips.some((c) => c.id === clipId.value) ?? false;
+    const stillValid =
+      t !== undefined && clipId.value !== null && findClip(project.project, t, clipId.value) !== null;
     if (!stillValid) {
       clipId.value = null;
       noteIndices.value = [];
@@ -210,7 +228,7 @@ export const useSelectionStore = defineStore("selection", () => {
     () => {
       const tracks = project.project?.tracks ?? [];
       clipRefs.value = clipRefs.value.filter((r) =>
-        tracks.some((t) => t.id === r.track && t.clips.some((c) => c.id === r.clip)),
+        tracks.some((t) => t.id === r.track && findClip(project.project, t, r.clip) !== null),
       );
       const c = clip.value;
       if (noteIndices.value.length > 0 && (!c || noteIndices.value.some((i) => i >= c.notes.length))) {
@@ -228,6 +246,7 @@ export const useSelectionStore = defineStore("selection", () => {
     noteIndices,
     track,
     clip,
+    slot,
     note,
     primaryNoteIndex,
     selectedNotes,

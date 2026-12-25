@@ -61,7 +61,8 @@ import { useAiIntentStore } from "@/stores/aiIntent";
 import { useOnboardingStore } from "@/stores/onboarding";
 import TimelineRuler from "@/components/workspace/TimelineRuler.vue";
 import ClipWaveform from "@/components/common/ClipWaveform.vue";
-import { clipBounds } from "@/api/tauri";
+import { clipBounds, sessionEdit } from "@/api/tauri";
+import { timelineClip } from "@/stores/session";
 import AutomationLane from "@/components/workspace/AutomationLane.vue";
 import MidiKeyboardPane from "@/components/workspace/MidiKeyboardPane.vue";
 import LaneLoading from "@/components/workspace/LaneLoading.vue";
@@ -1592,20 +1593,12 @@ async function pasteClipAt(trackId: number | null, beat: number | null): Promise
       ? (t?.clips ?? []).reduce((m, c) => Math.max(m, c.start + c.length), 0)
       : Math.max(0, beat);
   try {
-    // 音频片段：内容在 `audio` 上、`notes` 是空的。必须按音频建块，否则粘出来是个等长的空块。
-    if (p.audio) {
-      await store.addAudioClip(target, start, p.length, p.audio.path, p.audio.offset_frames, p.audio.frames);
-      const track = store.project?.tracks.find((x) => x.id === target);
-      const created = track?.clips[track.clips.length - 1];
-      if (created) selection.selectClip(target, created.id);
-      return;
-    }
-    await store.addClip(target, start, p.length);
+    // One command: the copy keeps all its settings and is a single undo step.
+    const before = new Set(t?.clips.map((c) => c.id));
+    await store.edit(() => sessionEdit([timelineClip(target, p, start)]));
     const track = store.project?.tracks.find((x) => x.id === target);
-    const created = track?.clips[track.clips.length - 1];
-    if (!created) return;
-    for (const n of p.notes) await store.addNote(target, created.id, { ...n });
-    selection.selectClip(target, created.id);
+    const created = track?.clips.find((c) => !before.has(c.id));
+    if (created) selection.selectClip(target, created.id);
   } catch (err) {
     layout.notify(i18n.t("error.addClip", { error: String(err) }));
   }

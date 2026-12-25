@@ -2,15 +2,33 @@ import { ref } from "vue";
 import { createRouter, createWebHashHistory } from "vue-router";
 
 /** 工作区视图路由（/arrange /edit /mix）、设置（/settings）与合成器独立窗口（/synth）。 */
+declare module "vue-router" {
+  interface RouteMeta {
+    /** The view lists the tracks itself, side by side: the track list on the left is not shown. */
+    tracksAreColumns?: boolean;
+  }
+}
+
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: "/", redirect: "/arrange" },
     { path: "/inspire", name: "inspire", component: () => import("@/views/InspireView.vue") },
+    {
+      path: "/session",
+      name: "session",
+      component: () => import("@/views/SessionView.vue"),
+      meta: { tracksAreColumns: true },
+    },
     { path: "/arrange", name: "arrange", component: () => import("@/views/ArrangeView.vue") },
     { path: "/edit", name: "edit", component: () => import("@/views/EditView.vue") },
     { path: "/score", name: "score", component: () => import("@/views/ScoreView.vue") },
-    { path: "/mix", name: "mix", component: () => import("@/views/MixView.vue") },
+    {
+      path: "/mix",
+      name: "mix",
+      component: () => import("@/views/MixView.vue"),
+      meta: { tracksAreColumns: true },
+    },
     { path: "/settings", name: "settings", component: () => import("@/views/SettingsView.vue") },
     // 内置合成器的独立窗口：由后端用 `index.html#/synth?track=N` 打开。
     { path: "/synth", name: "synth", component: () => import("@/views/SynthWindowView.vue") },

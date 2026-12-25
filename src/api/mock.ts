@@ -71,7 +71,9 @@ import type {
   ProxyStatus,
   McpConfig,
   McpStatus,
+  LaunchState,
   MeterSnapshot,
+  SessionCommand,
   MpeConfig,
   MidiEventAt,
   ArticulationMapSummary,
@@ -1116,10 +1118,10 @@ function recordHistory(): void {
   writeHistory(records.slice(0, HISTORY_MAX));
 }
 
-function clone(p: Project): Project {
+function clone<T>(p: T): T {
   // 工程本身就是 JSON 数据；用 JSON 往返还能剥掉 Vue 的响应式代理，
   // 否则把界面里的对象直接写进 state 后，下一次 structuredClone 会抛 DataCloneError。
-  return JSON.parse(JSON.stringify(p)) as Project;
+  return JSON.parse(JSON.stringify(p)) as T;
 }
 
 /** 剥掉响应式代理，只留下可克隆的普通对象。 */
@@ -1174,6 +1176,21 @@ function historySnapshot(): HistoryState {
 
 function track(id: number) {
   return state.tracks.find((t) => t.id === id);
+}
+
+/** Session clips "playing" in the preview; `null` = stopped, but not back to the arrangement. */
+const mockPlaying = new Map<number, number | null>();
+
+function mockLaunch(trackId: number, seconds: number): LaunchState {
+  const playing = transport.playing ? (mockPlaying.get(trackId) ?? null) : null;
+  const length = playing === null ? 1 : (clip(trackId, playing)?.length ?? 4);
+  return {
+    engaged: mockPlaying.has(trackId),
+    playing,
+    queued: null,
+    stop_queued: false,
+    progress: playing === null ? 0 : ((seconds * 2) % length) / length,
+  };
 }
 
 /**
@@ -1237,7 +1254,10 @@ function toSoundSummary(memory: SoundMemory): SoundMemorySummary {
 }
 
 function clip(trackId: number, clipId: number) {
-  return track(trackId)?.clips.find((c) => c.id === clipId);
+  return (
+    track(trackId)?.clips.find((c) => c.id === clipId) ??
+    state.session?.slots?.find((s) => s.track === trackId && s.clip.id === clipId)?.clip
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2109,9 +2129,88 @@ export const mockApi = {
           gr_db: 0,
           clipped: false,
         },
+        launch: mockLaunch(tr.id, t),
       })),
+      engine: { average: playing ? 0.12 : 0.02, peak: playing ? 0.2 : 0.03, overruns: 0, block_frames: 512 },
     };
   },
+
+  sessionEdit: (commands: SessionCommand[]): Project =>
+    commit(() => {
+      const session = (state.session ??= {});
+      let slots = session.slots ?? [];
+      const scenes = (session.scenes ??= []);
+      for (const command of commands) {
+        if ("SetSlot" in command) {
+          const { track: trackId, scene, slot } = command.SetSlot;
+          const present = slots.find((s) => s.track === trackId && s.scene === scene);
+          slots = slots.filter((s) => s !== present);
+          if (slot) {
+            const id = present?.clip.id === slot.clip.id ? slot.clip.id : nextClipId++;
+            slots.push({ ...slot, track: trackId, scene, clip: { ...clone(slot.clip), id, start: 0 } });
+          }
+        } else if ("MoveSlot" in command) {
+          const { track: trackId, scene, toTrack, toScene } = command.MoveSlot;
+          const moved = slots.find((s) => s.track === trackId && s.scene === scene);
+          if (!moved) continue;
+          slots = slots.filter((s) => s === moved || s.track !== toTrack || s.scene !== toScene);
+          moved.track = toTrack;
+          moved.scene = toScene;
+        } else if ("InsertScene" in command) {
+          const { at } = command.InsertScene;
+          for (const s of slots) if (s.scene >= at) s.scene += 1;
+          if (at < scenes.length) scenes.splice(at, 0, {});
+        } else if ("RemoveScene" in command) {
+          const { at } = command.RemoveScene;
+          slots = slots.filter((s) => s.scene !== at);
+          for (const s of slots) if (s.scene > at) s.scene -= 1;
+          scenes.splice(at, 1);
+        } else if ("RenameScene" in command) {
+          const { scene, name } = command.RenameScene;
+          while (scenes.length <= scene) scenes.push({});
+          scenes[scene] = { name };
+        } else if ("SetLaunchQuantize" in command) {
+          session.quantize = command.SetLaunchQuantize;
+        } else if ("SetClipWarp" in command) {
+          const { track: trackId, clip: clipId, bpm } = command.SetClipWarp;
+          const audio = clip(trackId, clipId)?.audio;
+          if (audio) audio.warp_bpm = bpm ?? undefined;
+        } else if ("AddMidiClip" in command) {
+          const { track: trackId, start, length, notes } = command.AddMidiClip;
+          track(trackId)?.clips.push({ id: nextClipId++, start, length, notes: clone(notes) });
+        } else {
+          const { track: trackId, start, length, source } = command.AddAudioClip;
+          track(trackId)?.clips.push({ id: nextClipId++, start, length, notes: [], audio: clone(source) });
+        }
+      }
+      session.slots = slots;
+    }),
+
+  /** The preview has no launch grid: clips change at once. */
+  sessionLaunch: (items: [number, number | null][]): void => {
+    for (const [trackId, target] of items) mockPlaying.set(trackId, target);
+    if (items.some(([, target]) => target !== null)) mockApi.transportPlay();
+  },
+
+  sessionBackToArrangement: (trackId: number | null): void => {
+    if (trackId === null) mockPlaying.clear();
+    else mockPlaying.delete(trackId);
+  },
+
+  sessionAddAudio: (trackId: number, scene: number, path: string): Project =>
+    mockApi.sessionEdit([
+      {
+        SetSlot: {
+          track: trackId,
+          scene,
+          slot: {
+            clip: { id: 0, start: 0, length: 4, notes: [], audio: { path, offset_frames: 0, warp_bpm: 120 } },
+            name: path.split(/[\\/]/).pop()?.replace(/\.\w+$/, "") ?? "",
+            looped: true,
+          },
+        },
+      },
+    ]),
 
   clearMeterClip: (): void => {},
 

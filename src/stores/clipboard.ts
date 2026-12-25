@@ -10,17 +10,18 @@ import { ref } from "vue";
 import type { AudioSource, Clip, Note } from "@/api/types";
 
 export type ClipboardPayload =
-  | { kind: "clip"; notes: Note[]; length: number; audio?: AudioSource }
+  | { kind: "clip"; notes: Note[]; length: number; audio?: AudioSource; name?: string }
   | { kind: "note"; note: Note };
 
 export const useClipboardStore = defineStore("clipboard", () => {
   const payload = ref<ClipboardPayload | null>(null);
 
-  function copyClip(clip: Clip): void {
+  function copyClip(clip: Clip, name?: string): void {
     payload.value = {
       kind: "clip",
       notes: clip.notes.map((n) => ({ ...n })),
       length: clip.length,
+      name,
       // 有音频就一并带上（`audio` 只在音频片段上存在）。
       ...(clip.audio ? { audio: { ...clip.audio } } : {}),
     };

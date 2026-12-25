@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 应用根：状态初始化、工程读写、试听、快捷键与布局组合。 */
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ExclamationTriangleIcon, ArrowPathIcon } from "@heroicons/vue/24/outline";
 import AppShell from "@/components/layout/AppShell.vue";
@@ -77,6 +77,7 @@ const settings = useSettingsStore();
 const extensions = useExtensionsStore();
 const i18n = useI18n();
 const route = useRoute();
+const router = useRouter();
 
 // 每个窗口（主窗口 + 合成器/效果器等二级窗口）都订阅引擎事件、节流重拉工程。
 // 二级窗口改工程（例如合成器窗口切预设换掉整条效果链）时，主窗口也能立刻跟上——
@@ -89,6 +90,7 @@ useWebMonitor();
  * 灵感页不在此列——它和编排 / 编辑 / 乐谱 / 混音一样保留左右两栏（顶栏的品牌区就在左栏里），
  * 唯一的差别是它没有下窗口（下窗口只长在编排 / 编辑里）。 */
 const isSettings = computed(() => route.path.startsWith("/settings"));
+const showTrackList = computed(() => layout.showTrackHeaders && !route.meta.tracksAreColumns);
 
 /** 独立窗口的路由前缀。 */
 const BARE_PREFIXES = ["/synth", "/effect", "/blank"];
@@ -628,6 +630,12 @@ function onKey(e: KeyboardEvent): void {
     shortcutsOpen.value = !shortcutsOpen.value;
     return;
   }
+  // Tab switches between the clip grid and the timeline, wherever the focus is not in a control.
+  if (e.key === "Tab" && !mod && !e.altKey && !e.shiftKey && document.activeElement === document.body) {
+    e.preventDefault();
+    void router.push(route.name === "session" ? "/arrange" : "/session");
+    return;
+  }
   // 传输快捷键：空格播放/暂停，Home 回到起点。
   // 灵感页里空格与底部播放键同义：控选中的那张卡（不是工程走带）。
   if (e.code === "Space") {
@@ -775,12 +783,12 @@ onUnmounted(() => {
     <template #left>
       <template v-if="!isSettings">
         <TrackHeaderList
-          v-if="layout.showTrackHeaders"
+          v-if="showTrackList"
           :agent-tracks="aiTracks"
           :reserve-bottom="layout.arrangeBottomInset"
           :style="{ width: `${layout.trackWidth}px`, flex: '0 0 auto' }"
         />
-        <PanelResizer v-if="layout.showTrackHeaders" side="left" @resize="onResizeLeft" />
+        <PanelResizer v-if="showTrackList" side="left" @resize="onResizeLeft" />
       </template>
     </template>
 

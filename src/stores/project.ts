@@ -707,6 +707,7 @@ export const useProjectStore = defineStore("project", () => {
 
   return {
     project,
+    edit,
     loading,
     loadError,
     undoDepth,

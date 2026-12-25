@@ -90,6 +90,9 @@
     --track-clip-bg-l:    93%;
     --track-clip-edge-s:  46%;
     --track-clip-edge-l:  66%;
+    /* A session clip while it plays */
+    --track-live-s:       70%;
+    --track-live-l:       84%;
     --track-wave-s:       62%;
     --track-wave-l:       40%;
     --track-blip-s:       58%;
@@ -242,6 +245,8 @@
     --track-clip-bg-l:    32%;
     --track-clip-edge-s:  60%;
     --track-clip-edge-l:  62%;
+    --track-live-s:       46%;
+    --track-live-l:       42%;
     --track-wave-s:       78%;
     --track-wave-l:       86%;
     --track-blip-s:       72%;

@@ -33,6 +33,8 @@ const groups = computed<Group[]>(() => [
     items: [
       { keys: ["Space"], labelKey: "shortcuts.playPause" },
       { keys: ["Home"], labelKey: "shortcuts.toStart" },
+      { keys: ["Tab"], labelKey: "shortcuts.sessionArrange" },
+      { keys: ["Enter"], labelKey: "shortcuts.launchClip" },
     ],
   },
   {

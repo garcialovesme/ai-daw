@@ -70,6 +70,7 @@ import type {
   McpStatus,
   MeterSnapshot,
   MixerState,
+  SessionCommand,
   ModelProgress,
   ModelSourcePreference,
   ModelStatus,
@@ -1987,6 +1988,30 @@ export function setMasterEffectSidechain(index: number, source: number | null): 
 export function mixerMeters(): Promise<MeterSnapshot> {
   if (mockEnabled()) return Promise.resolve(mockApi.mixerMeters());
   return invoke<MeterSnapshot>("mixer_meters");
+}
+
+/** Edit the Session View; all commands together make one undo step. */
+export function sessionEdit(commands: SessionCommand[]): Promise<Project> {
+  if (mockEnabled()) return Promise.resolve(mockApi.sessionEdit(commands));
+  return invoke<Project>("session_edit", { commands });
+}
+
+/** Launch clips together on the launch grid: `[track, clip]`, with `null` to stop a track. */
+export function sessionLaunch(items: [track: number, clip: number | null][]): Promise<void> {
+  if (mockEnabled()) return Promise.resolve(mockApi.sessionLaunch(items));
+  return invoke<void>("session_launch", { items });
+}
+
+/** Let a track (`null` = all of them) play its arrangement again. */
+export function sessionBackToArrangement(track: number | null): Promise<void> {
+  if (mockEnabled()) return Promise.resolve(mockApi.sessionBackToArrangement(track));
+  return invoke<void>("session_back_to_arrangement", { track });
+}
+
+/** Load an audio file into a Session View slot. */
+export function sessionAddAudio(track: number, scene: number, path: string): Promise<Project> {
+  if (mockEnabled()) return Promise.resolve(mockApi.sessionAddAudio(track, scene, path));
+  return invoke<Project>("session_add_audio", { track, scene, path });
 }
 
 /** 清掉所有削波锁存（点表头时调用）。 */

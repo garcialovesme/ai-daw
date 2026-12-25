@@ -38,6 +38,7 @@ import {
   type RollScope,
 } from "@/stores/layout";
 import { useTimelineStore } from "@/stores/timeline";
+import { useMetersStore } from "@/stores/meters";
 import { useTransportStore } from "@/stores/transport";
 import { usePluginsStore } from "@/stores/plugins";
 import { useParamBindingsStore } from "@/stores/paramBindings";
@@ -70,6 +71,7 @@ const clipboard = useClipboardStore();
 const layout = useLayoutStore();
 const timeline = useTimelineStore();
 const transport = useTransportStore();
+const meters = useMetersStore();
 const plugins = usePluginsStore();
 const bindings = useParamBindingsStore();
 const browser = useParamBrowserStore();
@@ -1332,7 +1334,13 @@ function onChromeWheel(e: WheelEvent): void {
   el.scrollTop += wheelPixels(e, el.clientHeight);
 }
 
-const playheadPx = computed(() => transport.positionBeats * timeline.zoom);
+/** A session clip has its own position; the song position says nothing about it. */
+const playheadPx = computed(() => {
+  const slot = selection.slot;
+  if (!slot) return transport.positionBeats * timeline.zoom;
+  if (meters.launches[slot.track]?.playing !== slot.clip.id) return null;
+  return (meters.progress[slot.track] ?? 0) * slot.clip.length * timeline.zoom;
+});
 
 /** 播放时让播放头保持在可视范围内。 */
 watch(
@@ -1511,6 +1519,17 @@ watch(
   { immediate: true },
 );
 
+// Follow a session clip closely enough for a smooth playhead.
+let followingSlot = false;
+function followSlot(on: boolean): void {
+  if (on === followingSlot) return;
+  followingSlot = on;
+  if (on) meters.start();
+  else meters.stop();
+}
+watch(() => selection.slot !== null, followSlot, { immediate: true });
+onUnmounted(() => followSlot(false));
+
 onMounted(() => {
   // 从别的视图回来时，`selection` 可能停在「有轨道、没片段」的状态（乐谱视图里切轨道不会选片段）。
   // 不补这一步，卷帘会显示「新建片段」空态——看起来就像轨道的片段凭空没了。
@@ -1688,7 +1707,7 @@ onUnmounted(() => {
             :style="marqueeStyle"
           />
 
-          <div class="playhead" :style="{ left: `${playheadPx}px` }" />
+          <div v-if="playheadPx !== null" class="playhead" :style="{ left: `${playheadPx}px` }" />
         </div>
       </div>
 

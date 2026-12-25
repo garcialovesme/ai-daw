@@ -32,6 +32,7 @@ import {
   SparklesIcon,
   SquaresPlusIcon,
   LightBulbIcon,
+  TableCellsIcon,
 } from "@heroicons/vue/24/outline";
 import Tooltip from "@/components/common/Tooltip.vue";
 import MenuButton from "@/components/common/MenuButton.vue";
@@ -75,6 +76,7 @@ const isMac = isMacOS();
 const navItems: NavItem[] = [
   // 灵感排最前：这一版的主张是「先有想法，再排时间线」。
   { labelKey: "topbar.view.inspire", path: "/inspire", icon: LightBulbIcon },
+  { labelKey: "topbar.view.session", path: "/session", icon: TableCellsIcon },
   { labelKey: "topbar.view.arrange", path: "/arrange", icon: Squares2X2Icon },
   { labelKey: "topbar.view.edit", path: "/edit", icon: PianoIcon },
   { labelKey: "topbar.view.score", path: "/score", icon: DocumentTextIcon },
@@ -193,7 +195,13 @@ const projectName = computed(() => {
 const dirty = computed(() => projectStore.dirty);
 
 /** 音轨栏收起（或处于设置页，侧栏本就不渲染）时，顶栏顶到窗口最左，macOS 下要给红绿灯让位。 */
-const showMacPad = computed(() => isMac && (isSettings.value || !layout.showTrackHeaders));
+/** The track list can be shown in this view, but is not. */
+const trackListHidden = computed(
+  () => !isSettings.value && !route.meta.tracksAreColumns && !layout.showTrackHeaders,
+);
+const showMacPad = computed(
+  () => isMac && (isSettings.value || route.meta.tracksAreColumns || !layout.showTrackHeaders),
+);
 
 /** 仓库地址：顶栏入口用它，Issue / PR 也指向这里。 */
 const REPO_URL = "https://github.com/heshengtao/ai-daw";
@@ -298,7 +306,7 @@ function onMouseDown(e: MouseEvent): void {
   <header class="top-bar" :class="{ 'pad-mac': showMacPad, 'is-settings': isSettings }" @mousedown="onMouseDown">
     <!-- 左：工程名 -->
     <div class="bar-main">
-      <Tooltip v-if="!isSettings && !layout.showTrackHeaders" :text="i18n.t('topbar.showTracks')">
+      <Tooltip v-if="trackListHidden" :text="i18n.t('topbar.showTracks')">
         <button class="bar-btn" :aria-label="i18n.t('topbar.showTracksLabel')" @click="layout.showTrackHeaders = true">
           <PanelIcon :side="i18n.isRtl.value ? 'right' : 'left'" :filled="false" class="bar-icon" />
         </button>

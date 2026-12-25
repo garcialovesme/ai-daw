@@ -2751,23 +2751,31 @@ pub fn set_audio_buffer(state: State<'_, Arc<AppState>>, frames: u32) -> Result<
 // Session View
 // ---------------------------------------------------------------------------
 
-/// Edit the Session View. Takes any of the session commands in their serialized form, so that
-/// each does not need an entry point of its own.
+/// Edit the Session View, or put its clips on the timeline, as one undo step. Takes the commands
+/// in their serialized form, so that each does not need an entry point of its own.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn session_edit(
     state: State<'_, Arc<AppState>>,
-    command: Command,
+    commands: Vec<Command>,
 ) -> Result<Project, String> {
-    match command {
-        Command::SetSlot { .. }
-        | Command::MoveSlot { .. }
-        | Command::InsertScene { .. }
-        | Command::RemoveScene { .. }
-        | Command::RenameScene { .. }
-        | Command::SetLaunchQuantize(_)
-        | Command::SetClipWarp { .. } => Ok(run_one(&state, command)),
-        _ => Err("not a session command".to_string()),
+    let allowed = commands.iter().all(|command| {
+        matches!(
+            command,
+            Command::SetSlot { .. }
+                | Command::MoveSlot { .. }
+                | Command::InsertScene { .. }
+                | Command::RemoveScene { .. }
+                | Command::RenameScene { .. }
+                | Command::SetLaunchQuantize(_)
+                | Command::SetClipWarp { .. }
+                | Command::AddMidiClip { .. }
+                | Command::AddAudioClip { .. }
+        )
+    });
+    if !allowed {
+        return Err("not a session command".to_string());
     }
+    Ok(run_daemon(&state, Actor::Human, commands).0)
 }
 
 /// Launch clips together on the project's launch grid. `items` lists tracks with the clip to

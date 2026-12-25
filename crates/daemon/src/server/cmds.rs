@@ -209,6 +209,11 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
         let device: Option<String> = take(&args, "device")?;        let out = crate::commands::set_output_device(app.state::<Arc<AppState>>(), device);
         value(out)
     },
+    "set_audio_buffer" => |app, args| {
+        let frames: u32 = take(&args, "frames")?;
+        let out = crate::commands::set_audio_buffer(app.state::<Arc<AppState>>(), frames);
+        value(out)
+    },
     "cache_session" => |app, args| {
         let path: Option<String> = take(&args, "path")?;        let out = crate::commands::cache_session(app.clone(), app.state::<Arc<AppState>>(), path);
         value(out)
@@ -1013,6 +1018,7 @@ pub const NAMES: &[&str] = &[
     "soundfonts_list",
     "save_preset",
     "save_sound_memory",
+    "set_audio_buffer",
     "set_effect_params",
     "set_input_device",
     "set_mcp_config",

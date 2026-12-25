@@ -68,6 +68,7 @@ fn rig(project: &Project) -> Rig {
         &registry,
         RealtimeOptions {
             max_block: 256,
+            buffer_frames: 512,
             command_capacity: 64,
             scope: Arc::clone(&scope),
             status: Arc::clone(&status),

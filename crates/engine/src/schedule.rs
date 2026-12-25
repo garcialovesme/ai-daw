@@ -331,7 +331,7 @@ impl ScheduledEvents {
         sidechain_only_tracks: &[TrackId],
     ) -> Self {
         let map = TempoMap::from_transport(&project.transport);
-        let to_frame = |beats: f64| (map.beats_to_seconds(beats) * sample_rate) as u64;
+        let to_frame = |beats: f64| (map.beats_to_seconds(beats) * sample_rate).round() as u64;
 
         // 把一条奏法切换展开成 MIDI 事件。
         // 简写字段（keyswitch / CC / program）与导入的消息序列都在 `messages()` 里统一；

@@ -68,6 +68,7 @@ fn main() {
     let registry = PluginRegistry::with_builtins();
     let options = RealtimeOptions {
         max_block: 2048,
+        buffer_frames: 512,
         command_capacity: 64,
         scope: std::sync::Arc::new(ai_daw_engine::scope::ScopeBuffer::new(8192)),
         status: std::sync::Arc::new(SharedStatus::new()),

@@ -661,6 +661,7 @@ pub fn run() {
             ai_daw_daemon::commands::retry_audio,
             ai_daw_daemon::commands::list_output_devices,
             ai_daw_daemon::commands::set_output_device,
+            ai_daw_daemon::commands::set_audio_buffer,
             ai_daw_daemon::commands::transport_play,
             ai_daw_daemon::commands::transport_pause,
             ai_daw_daemon::commands::transport_stop,

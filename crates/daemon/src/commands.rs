@@ -2742,6 +2742,12 @@ pub fn set_output_device(state: State<'_, Arc<AppState>>, device: Option<String>
     state.audio.set_output_device(device)
 }
 
+/// Reopen the output with another buffer size (128 to 2048 frames).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn set_audio_buffer(state: State<'_, Arc<AppState>>, frames: u32) -> Result<(), String> {
+    state.audio.set_buffer_frames(frames)
+}
+
 /// 开始播放。
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn transport_play_impl(state: &AppState) -> Result<(), String> {
@@ -4616,6 +4622,8 @@ pub struct MeterSnapshot {
     pub master: ai_daw_engine::meter::MeterValue,
     /// 各轨（推子后、进 master 之前）。
     pub tracks: Vec<TrackMeter>,
+    /// How hard the audio callback is working.
+    pub engine: ai_daw_engine::meter::LoadValue,
 }
 
 /// 一条轨道的表读数。
@@ -4638,6 +4646,7 @@ pub fn mixer_meters_impl(state: &AppState) -> MeterSnapshot {
     };
     MeterSnapshot {
         master: meter.read_master(),
+        engine: meter.read_load(),
         tracks: tracks
             .into_iter()
             .enumerate()

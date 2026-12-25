@@ -25,6 +25,9 @@ pub struct RealtimeOptions {
     /// 音频回调请求的最大帧数：用于预分配 scratch 缓冲，并作为固定块大小请求设备
     /// （设备拒绝固定块大小时回退到它的默认块大小）。
     pub max_block: usize,
+    /// Device buffer to ask for, in frames: smaller reacts faster, larger survives a busier
+    /// machine. Limited to `max_block`; the device may still round it.
+    pub buffer_frames: usize,
     /// 控制侧 → 音频侧命令队列容量。
     pub command_capacity: usize,
     /// 界面画波形用的缓冲；音频回调每块往里推一份。
@@ -869,6 +872,7 @@ impl AudioHost {
         // 请求固定块大小，使回调内 scratch 的预分配即为上界。`.max(1)` 避免块大小为 0
         // 时回调内的分块循环无法推进（防御性；正常调用方不会传 0）。
         let max_block = options.max_block.max(1);
+        let buffer_frames = options.buffer_frames.clamp(1, max_block) as u32;
 
         // 探测一次是为了避免「失败后重建」把插件实例化两遍：先拿一份 no-op 回调的**临时探针流**
         // 去试固定块大小，探针里没有 `Player`、不加载任何插件，所以无论成败都不会有副作用。
@@ -878,7 +882,7 @@ impl AudioHost {
         // 探针流从不 `play()`（不会出声），且必须在建真正的流之前**丢弃**：它的 `Drop` 会释放
         // 自己占用的音频单元，否则同一设备上会同时挂着两条流。
         let probe_config = cpal::StreamConfig {
-            buffer_size: cpal::BufferSize::Fixed(max_block as u32),
+            buffer_size: cpal::BufferSize::Fixed(buffer_frames),
             ..config
         };
         let probe_at = std::time::Instant::now();
@@ -891,7 +895,7 @@ impl AudioHost {
             Ok(probe) => {
                 // 立刻丢弃探针：真正的流要独占设备。
                 drop(probe);
-                cpal::BufferSize::Fixed(max_block as u32)
+                cpal::BufferSize::Fixed(buffer_frames)
             }
             Err(_) => cpal::BufferSize::Default,
         };
@@ -1226,11 +1230,20 @@ impl AudioHost {
     /// Returns `false`, changing nothing, if the replacement could not be queued or the schedule
     /// was built for another sample rate. The caller should then restart the host.
     pub fn swap(&mut self, schedule: ScheduledEvents, registry: &PluginRegistry) -> bool {
-        self.collect_retired();
-        let port = &mut self.swap;
-        if schedule.sample_rate != port.sample_rate || port.outgoing.slots() == 0 {
+        if schedule.sample_rate != self.swap.sample_rate {
             return false;
         }
+        // Edits can arrive faster than blocks go by: let the audio thread catch up.
+        let patience = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        self.collect_retired();
+        while self.swap.outgoing.slots() == 0 {
+            if std::time::Instant::now() >= patience {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            self.collect_retired();
+        }
+        let port = &mut self.swap;
         let mut params = ParamBook::of(&schedule);
         let mut player = Player::with_carried(
             schedule,
@@ -1570,6 +1583,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         let options = RealtimeOptions {
             max_block: 2048,
+            buffer_frames: 512,
             command_capacity: 64,
             scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
             status: Arc::clone(&status),
@@ -1608,6 +1622,7 @@ mod tests {
     fn start_returns_result_without_panicking() {
         let options = RealtimeOptions {
             max_block: 2048,
+            buffer_frames: 512,
             command_capacity: 64,
             scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
             status: Arc::new(SharedStatus::new()),
@@ -1647,6 +1662,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         let options = RealtimeOptions {
             max_block: 2048,
+            buffer_frames: 512,
             command_capacity: 64,
             scope: Arc::new(ScopeBuffer::new(crate::SCOPE_CAPACITY)),
             status: Arc::clone(&status),

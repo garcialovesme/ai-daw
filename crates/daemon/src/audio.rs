@@ -57,8 +57,17 @@ pub struct EditorSlot {
 pub type EditorHandles =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(u64, PluginSlot), EditorSlot>>>;
 
-/// 音频回调请求的最大帧数：同时也是请求设备的固定块大小。
+/// Longest stretch the player renders in one go; every scratch buffer is sized for it.
 const MAX_BLOCK: usize = 2048;
+/// Device buffer sizes a user can pick, in frames.
+pub const BUFFER_SIZES: [u32; 5] = [128, 256, 512, 1024, 2048];
+/// Device buffer used until the user picks one. Windows' shared mode hands out audio every 10 ms,
+/// so its buffer has to hold at least two of those periods.
+pub const DEFAULT_BUFFER_FRAMES: u32 = if cfg!(windows) { 1024 } else { 512 };
+/// Block of the virtual clock. Nothing plays through a driver there, so it needs no safety margin.
+const VIRTUAL_BLOCK: usize = 512;
+/// How soon to look for players the audio thread has handed back after a live edit.
+const RETIRE_POLL: std::time::Duration = std::time::Duration::from_millis(60);
 /// 控制侧 → 音频侧命令队列容量（传输 + 混音命令共用）。
 const COMMAND_CAPACITY: usize = 256;
 
@@ -78,6 +87,8 @@ enum AudioMessage {
     Retry,
     /// 切换输出设备：`None` = 跟随系统默认设备。选定后立即重建宿主。
     SetOutputDevice(Option<String>),
+    /// Reopen the output with another buffer size (frames).
+    SetBufferFrames(u32),
     /// 打开（或替换）输入设备；`None` = 用默认输入设备。
     /// 回复是否成功（`None` = 调用方不等待，见 `arm_input` 的 `wait` 参数）。
     ArmInput(Option<String>, Option<Sender<Result<(), String>>>),
@@ -123,6 +134,8 @@ pub struct TransportSnapshot {
     /// `available` 仍是 `true`：位置、电平表、循环都照常工作，声音走 `/audio` 送到浏览器。
     /// 界面据此说明「本机不出声、网页端能听」，而不是假装一切正常。
     pub virtual_output: bool,
+    /// Device buffer asked for, in frames.
+    pub buffer_frames: u32,
 }
 
 /// 音频引擎的控制侧句柄。
@@ -145,6 +158,8 @@ pub struct AudioEngine {
     web_tap: Arc<ai_daw_engine::tap::AudioTap>,
     /// 是否退到了虚拟时钟（没有声卡）。
     virtual_output: Arc<AtomicBool>,
+    /// Requested device buffer, in frames.
+    buffer_frames: Arc<AtomicU32>,
 }
 
 impl AudioEngine {
@@ -182,6 +197,7 @@ impl AudioEngine {
         let web_tap = Arc::new(ai_daw_engine::tap::AudioTap::new(96_000, 48_000, 0));
         // 无声卡时退到虚拟时钟：位置/电平/抽头照常跑，声音走浏览器。
         let virtual_output = Arc::new(AtomicBool::new(false));
+        let buffer_frames = Arc::new(AtomicU32::new(DEFAULT_BUFFER_FRAMES));
 
         let engine = AudioEngine {
             tx,
@@ -195,6 +211,7 @@ impl AudioEngine {
             meter: Arc::clone(&meter),
             web_tap: Arc::clone(&web_tap),
             virtual_output: Arc::clone(&virtual_output),
+            buffer_frames: Arc::clone(&buffer_frames),
         };
         thread::Builder::new()
             .name("ai-daw-audio".into())
@@ -214,6 +231,7 @@ impl AudioEngine {
                     web_tap,
                     assets,
                     virtual_output,
+                    buffer_frames,
                 )
             })
             .expect("failed to spawn audio thread");
@@ -282,6 +300,21 @@ impl AudioEngine {
     pub fn set_output_device(&self, device: Option<String>) -> Result<(), String> {
         self.tx
             .send(AudioMessage::SetOutputDevice(device))
+            .map_err(|_| "音频线程已退出".to_string())
+    }
+
+    /// Requested device buffer, in frames.
+    pub fn buffer_frames(&self) -> u32 {
+        self.buffer_frames.load(Ordering::Relaxed)
+    }
+
+    /// Reopen the output with another buffer size (one of [`BUFFER_SIZES`]).
+    pub fn set_buffer_frames(&self, frames: u32) -> Result<(), String> {
+        if !BUFFER_SIZES.contains(&frames) {
+            return Err(format!("unsupported buffer size: {frames}"));
+        }
+        self.tx
+            .send(AudioMessage::SetBufferFrames(frames))
             .map_err(|_| "音频线程已退出".to_string())
     }
 
@@ -454,6 +487,7 @@ impl AudioEngine {
                 self.error.lock().unwrap().clone()
             },
             virtual_output: available && self.virtual_output.load(Ordering::Relaxed),
+            buffer_frames: self.buffer_frames(),
         }
     }
 
@@ -657,6 +691,7 @@ fn start_host(
     web_tap: &Arc<ai_daw_engine::tap::AudioTap>,
     carried: ReusableInstances,
     virtual_output: &Arc<AtomicBool>,
+    buffer_frames: &AtomicU32,
 ) -> Option<AudioHost> {
     let started = std::time::Instant::now();
     // 没有输出设备（容器 / 无头服务器）时退到**虚拟时钟**：渲染照常按实时节奏跑，
@@ -705,6 +740,7 @@ fn start_host(
     let schedule = ScheduledEvents::from_project_with_assets(project, rate as f64, &samples);
     let options = RealtimeOptions {
         max_block: MAX_BLOCK,
+        buffer_frames: buffer_frames.load(Ordering::Relaxed) as usize,
         command_capacity: COMMAND_CAPACITY,
         scope: Arc::clone(scope),
         status: Arc::clone(status),
@@ -721,7 +757,7 @@ fn start_host(
             carried,
             VIRTUAL_RATE,
             VIRTUAL_CHANNELS,
-            MAX_BLOCK,
+            VIRTUAL_BLOCK,
         )
     } else {
         AudioHost::start_on(
@@ -803,6 +839,7 @@ fn rebuild(
     reset_rate: bool,
     carried: ReusableInstances,
     virtual_output: &Arc<AtomicBool>,
+    buffer_frames: &AtomicU32,
 ) -> Option<AudioHost> {
     let project = current.clone()?;
     if reset_rate {
@@ -826,7 +863,28 @@ fn rebuild(
         web_tap,
         carried,
         virtual_output,
+        buffer_frames,
     )
+}
+
+/// Put `project` into the running host without touching the audio stream.
+///
+/// Returns `false` when there is no healthy stream to do that on; the caller then restarts it.
+fn swap_live(
+    host: &mut Option<AudioHost>,
+    project: &Project,
+    catalog: &[CatalogPlugin],
+    editor_handles: &EditorHandles,
+    assets: &AssetCache,
+    status: &SharedStatus,
+) -> bool {
+    let Some(host) = host.as_mut().filter(|_| !status.dead()) else {
+        return false;
+    };
+    let registry = build_registry(catalog, project, Arc::clone(editor_handles));
+    let samples = assets.snapshot_for(&project.audio_paths());
+    let schedule = ScheduledEvents::from_project_with_assets(project, host.sample_rate(), &samples);
+    host.swap(schedule, &registry)
 }
 
 /// 重建后恢复位置与播放状态。
@@ -863,6 +921,7 @@ fn run_audio_thread(
     assets: Arc<AssetCache>,
     // 是否退到了虚拟时钟（没有声卡）：由 `start_host` 置位，快照读它。
     virtual_output: Arc<AtomicBool>,
+    buffer_frames: Arc<AtomicU32>,
 ) {
     /// 设备轮询间隔：够快能跟上插拔耳机，又不至于每秒多次查询 CoreAudio 太过分。
     const POLL: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -889,10 +948,29 @@ fn run_audio_thread(
     let mut drop_warned = false;
     // 上一次记录的重建原因：设备一直不存在时每秒都会重建，同一原因只记一行。
     let mut last_rebuild_why: Option<&'static str> = None;
+    // Message read ahead while merging a burst of edits; handled before the channel.
+    let mut deferred: Option<AudioMessage> = None;
+    // A live edit whose replaced player has not been collected yet.
+    let mut retiring = false;
 
     // 所有发送端都析构后 `recv_timeout` 返回 `Disconnected`，线程随之退出（并释放宿主）。
     loop {
-        match rx.recv_timeout(POLL) {
+        let received = match deferred.take() {
+            Some(message) => Ok(message),
+            None => rx.recv_timeout(if retiring { RETIRE_POLL } else { POLL }),
+        };
+        if retiring && matches!(received, Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+            retiring = false;
+            // Drops the old player and its plugins here. A plugin that changed its latency needs
+            // the tracks realigned, once.
+            if host.as_mut().is_some_and(|h| h.collect_retired()) {
+                if let Some(project) = &current {
+                    swap_live(&mut host, project, &catalog, &editor_handles, &assets, &status);
+                }
+            }
+            continue;
+        }
+        match received {
             Ok(AudioMessage::Command(command)) => {
                 match host.as_mut() {
                     Some(h) => {
@@ -941,6 +1019,7 @@ fn run_audio_thread(
                     false,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 signature = output_signature(output_device.as_deref());
@@ -950,13 +1029,29 @@ fn run_audio_thread(
                 // 用户/工程触发的重建是全新开始，退避清零。
                 stall_backoff = 0;
             }
-            Ok(AudioMessage::Load(project)) => {
+            Ok(AudioMessage::Load(mut project)) => {
+                // Only the newest of a burst of edits matters.
+                loop {
+                    match rx.try_recv() {
+                        Ok(AudioMessage::Load(newer)) => project = newer,
+                        Ok(other) => {
+                            deferred = Some(other);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
                 // 只在启动窗口内记一行；之后每次编辑都会装载工程，不能刷日志。
                 if crate::boot_ms() < 20_000 {
                     crate::logging::info(format!(
                         "[startup] 音频线程收到工程装载，开始重建宿主（进程入口 +{} ms）",
                         crate::boot_ms()
                     ));
+                }
+                if swap_live(&mut host, &project, &catalog, &editor_handles, &assets, &status) {
+                    current = Some(*project);
+                    retiring = true;
+                    continue;
                 }
                 current = Some((*project).clone());
                 let was_playing = shared.is_playing();
@@ -983,6 +1078,7 @@ fn run_audio_thread(
                     false,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 // 重建后记录当前设备身份，避免下一次轮询把同一设备误判为「变化」。
@@ -1016,6 +1112,7 @@ fn run_audio_thread(
                     false,
                     ReusableInstances::default(),
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 signature = output_signature(output_device.as_deref());
@@ -1025,6 +1122,14 @@ fn run_audio_thread(
                 stall_backoff = 0;
             }
             Ok(AudioMessage::LoadReplacingTrack(project, target_track)) => {
+                if let Some(h) = host.as_mut() {
+                    h.forget_track(target_track);
+                }
+                if swap_live(&mut host, &project, &catalog, &editor_handles, &assets, &status) {
+                    current = Some(*project);
+                    retiring = true;
+                    continue;
+                }
                 current = Some((*project).clone());
                 let was_playing = shared.is_playing();
                 let frame = shared.position_frames();
@@ -1049,6 +1154,7 @@ fn run_audio_thread(
                     false,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 signature = output_signature(output_device.as_deref());
@@ -1057,7 +1163,12 @@ fn run_audio_thread(
                 stalled_polls = 0;
                 stall_backoff = 0;
             }
-            Ok(AudioMessage::Retry) => {
+            Ok(message @ (AudioMessage::Retry | AudioMessage::SetBufferFrames(_))) => {
+                if let AudioMessage::SetBufferFrames(frames) = message {
+                    if buffer_frames.swap(frames, Ordering::Relaxed) == frames {
+                        continue;
+                    }
+                }
                 let was_playing = shared.is_playing();
                 let frame = shared.position_frames();
                 // 先把活着的插件实例取出来，让重建后的播放器复用。
@@ -1081,6 +1192,7 @@ fn run_audio_thread(
                     true,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 signature = output_signature(output_device.as_deref());
@@ -1118,6 +1230,7 @@ fn run_audio_thread(
                     true,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 signature = output_signature(output_device.as_deref());
@@ -1265,6 +1378,7 @@ fn run_audio_thread(
                     true,
                     carried,
                     &virtual_output,
+                    &buffer_frames,
                 );
                 restore_transport(&mut host, frame, was_playing);
                 // 记录本次探测到（并已据此重建）的设备身份，稳住下一轮判定。
@@ -1390,5 +1504,42 @@ mod tests {
         let sounding = peak(&engine);
         engine.audition_note(TrackId(1), 69, 0, false);
         assert!(sounding > 1e-4, "试听音必须出声（peak={sounding}）");
+    }
+
+    /// Edits while playing must reach the player without the stream being reopened.
+    #[test]
+    fn edits_keep_the_stream_running() {
+        let mut project = synth_project();
+        let Some(engine) = live_engine(&project) else {
+            return;
+        };
+        engine.send(TransportCommand::Play).expect("available");
+        thread::sleep(std::time::Duration::from_millis(100));
+        let stream = engine.status.epoch();
+        let mut last = engine.snapshot().position_frames;
+        for step in 0..20 {
+            project.tracks[0].clips[0].notes[0].velocity = 90 + step;
+            engine.load(&project);
+            thread::sleep(std::time::Duration::from_millis(25));
+            let now = engine.snapshot();
+            assert!(now.available && now.playing);
+            assert!(now.position_frames >= last, "the playhead must not jump back");
+            last = now.position_frames;
+        }
+        assert_eq!(engine.status.epoch(), stream, "an edit must not reopen the stream");
+        assert!(peak(&engine) > 1e-4);
+    }
+
+    #[test]
+    fn buffer_size_is_checked_and_applied() {
+        let Some(engine) = live_engine(&synth_project()) else {
+            return;
+        };
+        assert!(engine.set_buffer_frames(300).is_err());
+        engine.set_buffer_frames(256).unwrap();
+        thread::sleep(std::time::Duration::from_millis(500));
+        let now = engine.snapshot();
+        assert!(now.available);
+        assert_eq!(now.buffer_frames, 256);
     }
 }

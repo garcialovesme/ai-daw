@@ -167,6 +167,11 @@ impl LaunchVoice {
         self.engaged
     }
 
+    /// Whether a clip is playing.
+    pub fn playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
     /// Whether the song must keep running for this track.
     pub fn active(&self) -> bool {
         self.engaged || self.queued.is_some()

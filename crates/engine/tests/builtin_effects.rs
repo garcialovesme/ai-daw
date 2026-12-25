@@ -33,6 +33,7 @@ fn project(effects: Vec<PluginInstance>) -> Project {
     p.tracks.push(Track {
         meta: None,
         output: None,
+        routing: Default::default(),
         id: TrackId(1),
         name: "Synth".into(),
         instrument: Some(PluginInstance {

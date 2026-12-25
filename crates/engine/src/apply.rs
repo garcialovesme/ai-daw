@@ -42,6 +42,7 @@ pub fn apply(project: &mut Project, event: &Event) {
                 mixer: MixerChannel::default(),
                 sends: vec![],
                 output: None,
+                routing: Default::default(),
                 automation: vec![],
             };
             match at {
@@ -59,6 +60,7 @@ pub fn apply(project: &mut Project, event: &Event) {
                     t.output = None;
                 }
                 t.sends.retain(|s| s.target != *id);
+                t.routing.forget(*id);
             }
             project.session.slots.retain(|s| s.track != *id);
             project.remove_track_note_tags(*id);
@@ -439,6 +441,12 @@ pub fn apply(project: &mut Project, event: &Event) {
         Event::TrackOutputChanged { track, output, .. } => {
             if let Some(t) = project.track_mut(*track) {
                 t.output = (*output).filter(|dst| *dst != *track);
+            }
+        }
+        Event::TrackRoutingChanged { track, routing, .. } => {
+            if let Some(t) = project.track_mut(*track) {
+                t.routing = *routing;
+                t.routing.forget(*track);
             }
         }
         Event::AutomationChanged {

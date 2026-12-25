@@ -9,12 +9,13 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import * as api from "@/api/tauri";
-import type { InputDeviceInfo, Note, OutputDeviceInfo, TransportSnapshot } from "@/api/types";
+import type { InputDeviceInfo, Note, OutputDeviceInfo, Project, Track, TransportSnapshot } from "@/api/types";
 import { useLayoutStore } from "@/stores/layout";
 import { useProjectStore } from "@/stores/project";
 import { useSelectionStore } from "@/stores/selection";
 import { useTimelineStore } from "@/stores/timeline";
 import { useI18n } from "@/i18n";
+import { kindOf, recordsInside } from "@/utils/routing";
 import { beatsToSeconds, secondsToBeats } from "@/utils/tempo";
 import { isTauri } from "@/utils/platform";
 import { encodeWav } from "@/utils/wav";
@@ -598,6 +599,7 @@ export const useTransportStore = defineStore("transport", () => {
     recording.value = false;
     recordingMode.value = null;
     midiTake = null;
+    backendTake = false;
   }
 
   // ---- 录音（C2） ----
@@ -624,8 +626,8 @@ export const useTransportStore = defineStore("transport", () => {
 
   /** 一次正在进行的 MIDI take。 */
   interface MidiTake {
-    /** 目标轨道（开始时选中，录制中不再改变）。 */
-    track: number;
+    /** Tracks that get the notes. */
+    tracks: number[];
     /** 录音起点（拍，已吸附到网格）。 */
     start: number;
     /** 开始时的墙钟（毫秒）：播放器没起来时用它当时间轴。 */
@@ -643,6 +645,8 @@ export const useTransportStore = defineStore("transport", () => {
   }
 
   let midiTake: MidiTake | null = null;
+  /** The backend records something: an audio device, another track or the main output. */
+  let backendTake = false;
 
   /**
    * 当前 take 的播放位置（相对起点，拍）。
@@ -669,7 +673,7 @@ export const useTransportStore = defineStore("transport", () => {
 
   /** 记下一个 MIDI 音符按下（来自虚拟键盘 / 硬件输入）。 */
   function captureMidiNoteOn(note: number, velocity: number, channel = 0): void {
-    if (!midiTake || !recording.value || recordingMode.value !== "midi") return;
+    if (!midiTake || !recording.value) return;
     const at = midiTakePosition();
     // 同一音高重复按下：先把上一颗没松开的收尾，避免这个音彻底丢掉。
     closeMidiNote(note, at);
@@ -889,30 +893,43 @@ export const useTransportStore = defineStore("transport", () => {
     return true;
   }
 
+  /** Record on the armed tracks, or on `track` if none is armed. */
   async function startRecording(track: number, startBeat: number): Promise<void> {
-    if (recordMode.value === "midi") {
-      await startMidiRecording(track, startBeat);
-      return;
-    }
-    if (!isTauri()) {
-      await startBrowserRecording(track, startBeat);
+    const current = project.project;
+    if (recording.value || !current) return;
+    const armed = current.tracks.filter((t) => t.routing?.armed);
+    const targets = armed.length > 0 ? armed : current.tracks.filter((t) => t.id === track);
+    const inside = targets.filter((t) => recordsInside(current, t));
+    const outside = targets.filter((t) => !inside.includes(t));
+    // An armed track knows what it records; otherwise the switch in the transport bar decides.
+    const takesNotes = (t: Track): boolean =>
+      armed.length > 0 ? kindOf(current, t) === "midi" : recordMode.value === "midi";
+    const notes = outside.filter(takesNotes).map((t) => t.id);
+    const audio = outside.filter((t) => !takesNotes(t)).map((t) => t.id);
+    if (notes.length > 0) beginMidiTake(notes, startBeat);
+    const device = isTauri() ? audio.slice(0, 1) : [];
+    const backend = [...inside.map((t) => t.id), ...device];
+    if (backend.length === 0) {
+      if (notes.length > 0) await startMidiRecording(startBeat);
+      else if (audio.length > 0) await startBrowserRecording(audio[0]!, startBeat);
       return;
     }
     try {
-      await api.recordStart(track, startBeat, inputDevice.value);
+      await api.recordStart(backend, startBeat, inputDevice.value);
+      backendTake = true;
+      if (midiTake) midiTake.startedAtMs = performance.now();
       recording.value = true;
-      recordingMode.value = "audio";
+      recordingMode.value = notes.length === targets.length ? "midi" : "audio";
       playing.value = true;
     } catch (err) {
+      midiTake = null;
       layout.notify(String(err));
     }
   }
 
-  /** 开始一次 MIDI take。 */
-  async function startMidiRecording(track: number, startBeat: number): Promise<void> {
-    if (recording.value) return;
+  function beginMidiTake(tracks: number[], startBeat: number): void {
     midiTake = {
-      track,
+      tracks,
       start: startBeat,
       startedAtMs: performance.now(),
       startSeconds: beatsToSeconds(startBeat, transportSettings.value),
@@ -921,6 +938,11 @@ export const useTransportStore = defineStore("transport", () => {
       end: 0,
       cursor: 0,
     };
+  }
+
+  /** 开始一次 MIDI take。 */
+  async function startMidiRecording(startBeat: number): Promise<void> {
+    if (recording.value || !midiTake) return;
     // 先把播放头摆到录音起点：这样听到的伴奏与写进片段的音符是同一个时间原点。
     try {
       await seekBeats(startBeat);
@@ -945,7 +967,7 @@ export const useTransportStore = defineStore("transport", () => {
    */
   async function stopRecording(): Promise<void> {
     if (!recording.value) return;
-    if (recordingMode.value === "midi") {
+    if (!backendTake && midiTake) {
       await stopMidiRecording();
       return;
     }
@@ -955,6 +977,9 @@ export const useTransportStore = defineStore("transport", () => {
       await stopBrowserRecording();
       return;
     }
+    backendTake = false;
+    // Notes from the keyboard were recorded along with it.
+    if (midiTake) await stopMidiRecording();
     recording.value = false;
     recordingMode.value = null;
     try {
@@ -1014,14 +1039,17 @@ export const useTransportStore = defineStore("transport", () => {
       }));
 
     try {
-      const next = await api.addMidiClip(take.track, take.start, length, notes);
-      await project.applyRecorded(next);
+      let next: Project | null = null;
+      for (const track of take.tracks) {
+        next = await api.addMidiClip(track, take.start, length, notes);
+        await project.applyRecorded(next);
+      }
       // 选中刚录下的片段：用户按完录音通常就想看 / 改这一条（在编排视图里也会被框选中）。
-      const recordedTrack = next.tracks.find((t) => t.id === take.track);
+      const recordedTrack = next?.tracks.find((t) => t.id === take.tracks[0]);
       const created = (recordedTrack?.clips ?? [])
         .filter((c) => Math.abs(c.start - take.start) < 1e-9)
         .sort((a, b) => b.id - a.id)[0];
-      if (created) selection.selectClip(take.track, created.id);
+      if (created) selection.selectClip(take.tracks[0]!, created.id);
       layout.notify(i18n.t("bottom.midiRecordDone", { count: notes.length }));
     } catch (err) {
       layout.notify(i18n.t("error.record", { error: String(err) }));
@@ -1051,7 +1079,7 @@ export const useTransportStore = defineStore("transport", () => {
    * 传输层不负责发声。
    */
   function noteInput(note: number, velocity: number, on: boolean, channel = 0): void {
-    if (!recording.value || recordingMode.value !== "midi") return;
+    if (!recording.value || !midiTake) return;
     if (on) captureMidiNoteOn(note, velocity, channel);
     else captureMidiNoteOff(note);
   }

@@ -49,6 +49,7 @@ fn schedule() -> ScheduledEvents {
     project.tracks.push(Track {
         meta: None,
         output: None,
+        routing: Default::default(),
         id: TrackId(1),
         name: "Lead".into(),
         instrument: Some(PluginInstance {
@@ -198,6 +199,7 @@ fn schedule() -> ScheduledEvents {
     project.tracks.push(Track {
         meta: None,
         output: None,
+        routing: Default::default(),
         id: TrackId(2),
         name: "Bus".into(),
         instrument: None,

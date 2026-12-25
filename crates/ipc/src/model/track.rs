@@ -664,6 +664,9 @@ pub struct Track {
     /// 子混音输出目标轨道；`None` = 直接送到 Master 总输出。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<TrackId>,
+    /// Input, monitoring and the other outputs. Old projects do not have it.
+    #[serde(default, skip_serializing_if = "super::TrackRouting::is_default")]
+    pub routing: super::TrackRouting,
     /// 自动化车道。旧工程缺省为空，且空时不写进 JSON。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automation: Vec<AutomationLane>,

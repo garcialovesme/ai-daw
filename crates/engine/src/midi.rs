@@ -446,6 +446,7 @@ mod tests {
             mixer: MixerChannel::default(),
             sends: vec![],
             output: None,
+            routing: Default::default(),
             automation: vec![],
             meta: None,
         });
@@ -609,6 +610,7 @@ mod tests {
             mixer: MixerChannel::default(),
             sends: vec![],
             output: None,
+            routing: Default::default(),
             automation: vec![],
             meta: None,
         });

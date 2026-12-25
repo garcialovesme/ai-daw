@@ -7,9 +7,10 @@ use ai_daw_plugin_api::{
     ProcessContext, TimedMidiEvent,
 };
 
+use crate::capture::{CaptureBank, CaptureKind};
 use crate::handoff::{InstanceInfo, InstanceManifest, LatencyReport, ParamBook};
 use crate::launch::{mix_faded, Clock, LaunchClip, LaunchVoice, Notes};
-use crate::model::MixerChannel;
+use crate::model::{MixerChannel, Monitor, TapPoint, TrackKind};
 use crate::registry::{PluginRegistry, PluginSlot};
 use crate::schedule::{
     tick_clock, LaneTarget, PitchSpan, ScheduledAudioClip, ScheduledEvents, ScheduledLane, ScheduledMidi,
@@ -99,6 +100,9 @@ const CHASE_CAPACITY: usize = 64;
 
 /// Room for the note-offs a loop wrap, a swap or a clip launch may send in one block.
 const RELEASE_CAPACITY: usize = 256;
+
+/// Most events a track takes from other tracks in one block.
+const MIDI_IN_CAPACITY: usize = 1 << 16;
 
 /// 回扫跨度表的硬上限（兜底用）。
 ///
@@ -665,6 +669,106 @@ pub(crate) fn drain_release(release: &mut NoteBits, out: &mut Vec<TimedMidiEvent
     }
 }
 
+/// Audio that one track takes from another.
+struct AudioTap {
+    from: usize,
+    to: usize,
+    point: TapPoint,
+    /// How late the signal is once it reaches the target.
+    arrival: usize,
+    delay: StereoDelayLine,
+}
+
+/// Notes that one track passes to another.
+struct MidiLink {
+    from: usize,
+    to: usize,
+    /// The source chose this target ("To"), rather than the target its source ("From").
+    output: bool,
+    /// Subject to the source's mute button.
+    after_mixer: bool,
+    /// Goes through the target's input: heard only while it is monitored, and recorded.
+    track_in: bool,
+    /// Notes the target got a note-on for and no note-off yet.
+    held: NoteBits,
+}
+
+impl MidiLink {
+    /// Hand `events` on, except those in `skip`, which are meant for the source's own plugin.
+    fn send(
+        &mut self,
+        events: &[TimedMidiEvent],
+        skip: std::ops::Range<usize>,
+        out: &mut Vec<TimedMidiEvent>,
+    ) {
+        for (index, event) in events.iter().enumerate() {
+            if skip.contains(&index) || out.len() >= out.capacity() {
+                continue;
+            }
+            track_held(&mut self.held, event.channel, &event.event);
+            out.push(*event);
+        }
+    }
+}
+
+/// Carries the signal of one track to the tracks that tap it.
+struct TapFeed<'a> {
+    from: usize,
+    captures: &'a CaptureBank,
+    playing: bool,
+    block_start: u64,
+    frames: usize,
+}
+
+impl TapFeed<'_> {
+    /// Serve the taps that `pick` selects. `signal` gives the frames of the block.
+    fn run(
+        &self,
+        taps: &mut [AudioTap],
+        tracks: &[TrackVoice],
+        bus_in: &mut [Vec<f32>],
+        pick: impl Fn(&AudioTap) -> bool,
+        signal: impl Fn(usize) -> (f32, f32),
+    ) {
+        for tap in taps.iter_mut().filter(|tap| tap.from == self.from && pick(tap)) {
+            let target = &tracks[tap.to];
+            let slot = match target.capture {
+                Some((slot, CaptureKind::Audio)) if self.playing => Some(self.captures.slot(slot)),
+                _ => None,
+            };
+            let recorded = slot.map_or(0, |slot| slot.begin(self.block_start, tap.arrival));
+            let gain = if target.monitoring { 1.0 } else { 0.0 };
+            let into = &mut bus_in[tap.to];
+            if into.len() < self.frames * 2 {
+                into.resize(self.frames * 2, 0.0);
+            }
+            for (i, frame) in into[..self.frames * 2].chunks_exact_mut(2).enumerate() {
+                let (left, right) = signal(i);
+                let (left, right) = tap.delay.process_sample(left, right);
+                frame[0] += left * gain;
+                frame[1] += right * gain;
+                if let Some(slot) = slot {
+                    slot.write(recorded, i, left, right);
+                }
+            }
+            if let Some(slot) = slot {
+                slot.commit(recorded, self.frames);
+            }
+        }
+    }
+}
+
+/// Put events in time order without allocating. The input is a few runs that are already in order.
+fn sort_events(events: &mut [TimedMidiEvent]) {
+    for i in 1..events.len() {
+        let mut at = i;
+        while at > 0 && events[at - 1].frame > events[at].frame {
+            events.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+}
+
 struct TrackVoice {
     track_id: crate::model::TrackId,
     /// 乐器。轨道没挂乐器（或插件缺失）时为空——该轨只剩音频片段，仍然要出声。
@@ -696,6 +800,22 @@ struct TrackVoice {
     sends: Vec<ScheduledSend>,
     /// 子混音输出目标（轨道下标）；`None` = 直接送 Master 总输出。
     output: Option<usize>,
+    /// The audio output reaches only the sends.
+    sends_only: bool,
+    monitor: Monitor,
+    armed: bool,
+    /// Where the arrangement clips lie, in frames.
+    clip_ranges: Vec<(u64, u64)>,
+    /// The plugins have to run: the track is heard, or something taps it before the mixer.
+    running: bool,
+    /// The input is heard (see [`Monitor`]).
+    monitoring: bool,
+    /// The clips are silent because the input takes their place.
+    clips_silent: bool,
+    /// The slot that records this track's input.
+    capture: Option<(usize, CaptureKind)>,
+    /// Notes from other tracks for the current block. Allocated only for tracks that can get any.
+    midi_in: Vec<TimedMidiEvent>,
     /// 混音参数（可实时更新，不必重建事件表）。
     gain_db: f32,
     pan: f32,
@@ -929,6 +1049,10 @@ pub struct Player {
     ///
     /// 处理顺序保证「来源在前、目标在后」，于是目标轨看到的总线输入已经汇总完毕。
     bus_in: Vec<Vec<f32>>,
+    taps: Vec<AudioTap>,
+    links: Vec<MidiLink>,
+    /// How late the main output is.
+    master_latency: usize,
     /// 处理顺序（轨道下标）。
     order: Vec<usize>,
     /// 速度表（自动化按拍求值）。
@@ -1210,6 +1334,15 @@ impl Player {
                 lanes,
                 sends: st.sends.clone(),
                 output: st.output,
+                sends_only: st.sends_only,
+                monitor: st.monitor,
+                armed: st.armed,
+                clip_ranges: st.clip_ranges.clone(),
+                running: false,
+                monitoring: false,
+                clips_silent: false,
+                capture: None,
+                midi_in: Vec::new(),
                 gain_db: st.mixer.gain_db,
                 pan: st.mixer.pan,
                 mute: st.mixer.mute,
@@ -1316,19 +1449,64 @@ impl Player {
                 .sum();
             own_lat[i] = inst_lat.saturating_add(fx_lat);
         }
+        let mut taps: Vec<AudioTap> = Vec::new();
+        let mut links: Vec<MidiLink> = Vec::new();
+        for (to, st) in schedule.tracks.iter().enumerate() {
+            if let Some((from, point)) = st.input {
+                match st.kind {
+                    TrackKind::Audio => {
+                        let delay = StereoDelayLine::new(0);
+                        taps.push(AudioTap { from, to, point, arrival: 0, delay });
+                    }
+                    TrackKind::Midi => links.push(MidiLink {
+                        from,
+                        to,
+                        output: false,
+                        after_mixer: point == TapPoint::PostMixer,
+                        track_in: true,
+                        held: [0; 16],
+                    }),
+                }
+            }
+            if let Some((target, track_in)) = st.midi_to {
+                links.push(MidiLink {
+                    from: to,
+                    to: target,
+                    output: true,
+                    after_mixer: true,
+                    track_in,
+                    held: [0; 16],
+                });
+            }
+        }
+        // Latency up to a tapping point, on top of what arrives at the track.
+        let tap_latency = |tap: &AudioTap| match tap.point {
+            TapPoint::PreFx => tracks[tap.from].plugin.as_ref().map_or(0, |p| p.latency_samples()),
+            _ => own_lat[tap.from],
+        };
         let mut bus_arrival = vec![0usize; track_count];
         let mut cum_out = vec![0usize; track_count];
         let mut master_arrival = 0usize;
         for &idx in &order {
             cum_out[idx] = bus_arrival[idx].saturating_add(own_lat[idx]);
+            for tap in taps.iter().filter(|tap| tap.from == idx) {
+                let late = bus_arrival[idx].saturating_add(tap_latency(tap));
+                bus_arrival[tap.to] = bus_arrival[tap.to].max(late);
+            }
             if let Some(dst) = tracks[idx].output {
                 bus_arrival[dst] = bus_arrival[dst].max(cum_out[idx]);
-            } else {
+            } else if !tracks[idx].sends_only {
                 master_arrival = master_arrival.max(cum_out[idx]);
             }
             for s in &tracks[idx].sends {
                 bus_arrival[s.target_index] = bus_arrival[s.target_index].max(cum_out[idx]);
             }
+        }
+        let own_tap_latency: Vec<usize> = taps.iter().map(tap_latency).collect();
+        for (tap, latency) in taps.iter_mut().zip(own_tap_latency) {
+            tap.arrival = bus_arrival[tap.to];
+            let late = bus_arrival[tap.from].saturating_add(latency);
+            tap.delay = StereoDelayLine::new(tap.arrival.saturating_sub(late));
         }
         for (idx, track) in tracks.iter_mut().enumerate() {
             let dst_arrival = track
@@ -1351,6 +1529,37 @@ impl Player {
                 target_arrival.saturating_sub(cum_out[*source]),
             ));
         }
+
+        // Every event a track may handle in one block, its own and those from other tracks.
+        // +16：seek / 静音后要给 16 条通道各补一条弯音归零；+160：首块 RPN 0,6 / RPN 0,0（16 通道）。
+        // +CHASE_CAPACITY：回卷 / 定位后补发的跨过播放头的音。
+        let own_events = max_track_events.max(64)
+            + AUDITION_CAPACITY
+            + max_cc_lanes
+            + 16
+            + 160
+            + CHASE_CAPACITY
+            + RELEASE_CAPACITY
+            + max_launch_events;
+        let mut incoming = vec![0usize; track_count];
+        for &idx in &order {
+            for link in links.iter().filter(|link| link.from == idx) {
+                // The extra room is for ending the notes of a link that goes quiet.
+                let passed = own_events + incoming[idx] + RELEASE_CAPACITY;
+                incoming[link.to] = (incoming[link.to] + passed).min(MIDI_IN_CAPACITY);
+            }
+        }
+        for (track, capacity) in tracks.iter_mut().zip(&incoming) {
+            track.midi_in.reserve_exact(*capacity);
+        }
+        let max_incoming = incoming.iter().copied().max().unwrap_or(0);
+        let master_latency = master_arrival
+            + master_effects
+                .iter()
+                .zip(&master_enabled)
+                .filter(|(_, on)| **on)
+                .map(|(fx, _)| fx.latency_samples())
+                .sum::<usize>();
 
         let mut player = Player {
             bus_in: vec![vec![0.0f32; max_block * 2]; tracks.len()],
@@ -1378,18 +1587,10 @@ impl Player {
             gain_smooth_coef,
             scratch_left: vec![0.0; max_block],
             scratch_right: vec![0.0; max_block],
-            scratch_events: Vec::with_capacity(
-                // +16：seek / 静音后要给 16 条通道各补一条弯音归零；+160：首块 RPN 0,6 / RPN 0,0（16 通道）。
-                // +CHASE_CAPACITY：回卷 / 定位后补发的跨过播放头的音。
-                max_track_events.max(64)
-                    + AUDITION_CAPACITY
-                    + max_cc_lanes
-                    + 16
-                    + 160
-                    + CHASE_CAPACITY
-                    + RELEASE_CAPACITY
-                    + max_launch_events,
-            ),
+            scratch_events: Vec::with_capacity(own_events + max_incoming),
+            taps,
+            links,
+            master_latency,
             audition: Vec::with_capacity(AUDITION_CAPACITY),
             yield_sink,
             order,
@@ -1406,8 +1607,93 @@ impl Player {
             latency_report: Vec::with_capacity(plugin_count),
         };
         player.refresh_mix();
+        player.refresh_running();
         player.snap_gain_smoothers();
         player
+    }
+
+    /// Forget what is under way between tracks; for when the plugins are reset as well.
+    fn reset_links(&mut self) {
+        for tap in self.taps.iter_mut() {
+            tap.delay.reset();
+        }
+        for link in self.links.iter_mut() {
+            link.held = [0; 16];
+        }
+        for track in self.tracks.iter_mut() {
+            track.midi_in.clear();
+        }
+    }
+
+    /// Work out which inputs are monitored and which tracks have to run at all.
+    ///
+    /// Real-time safe: runs at the start of every block.
+    fn refresh_running(&mut self) {
+        let Player { tracks, order, taps, links, meter, position, playing, .. } = self;
+        let captures = meter.captures();
+        let capturing = captures.any();
+        for track in tracks.iter_mut() {
+            track.capture = if capturing { captures.find(track.track_id) } else { None };
+            let recording = *playing && track.capture.is_some();
+            let in_clip = *playing
+                && !recording
+                && if track.launch.engaged() {
+                    track.launch.playing()
+                } else {
+                    track.clip_ranges.iter().any(|(from, to)| (*from..*to).contains(position))
+                };
+            track.monitoring = match track.monitor {
+                Monitor::In => true,
+                Monitor::Auto => track.armed && !in_clip,
+                Monitor::Off => false,
+            };
+            let silent = track.monitor == Monitor::In || recording;
+            if silent && !track.clips_silent {
+                release_held(&mut track.held, &mut track.release);
+                track.chase.clear();
+            }
+            let back = track.clips_silent && !silent;
+            track.clips_silent = silent;
+            if back && *playing && track.audible && !track.launch.engaged() {
+                fill_chase_for(track, *position);
+            }
+        }
+        // Listeners come after their sources in `order`, so walk it backwards.
+        for &idx in order.iter().rev() {
+            let wanted = |to: usize, before_mixer: bool| {
+                tracks[to].capture.is_some()
+                    || before_mixer && tracks[to].monitoring && tracks[to].running
+            };
+            let running = tracks[idx].audible
+                || taps
+                    .iter()
+                    .any(|t| t.from == idx && wanted(t.to, t.point != TapPoint::PostMixer))
+                || links
+                    .iter()
+                    .any(|l| l.from == idx && l.track_in && wanted(l.to, !l.after_mixer));
+            let track = &mut tracks[idx];
+            if track.running && !running {
+                if let Some(plugin) = track.plugin.as_mut() {
+                    plugin.reset();
+                }
+                track.pitch_dirty = true;
+                track.midi_init_dirty = true;
+                track.cc_last = [[-1; 128]; 16];
+                track.at_last = [-1; 16];
+                track.held = [0; 16];
+                track.release = [0; 16];
+                track.midi_in.clear();
+                for link in links.iter_mut().filter(|link| link.to == idx) {
+                    link.held = [0; 16];
+                }
+            }
+            // 不可听时不留补发：等它恢复可听，那个播放头早就过去了（补发会冒出一个
+            // 没头没尾的音）。
+            if !running {
+                track.chase.clear();
+            }
+            track.running = running;
+        }
     }
 
     fn snap_gain_smoothers(&mut self) {
@@ -1534,6 +1820,7 @@ impl Player {
         for d in self.key_pdc.iter_mut() {
             d.reset();
         }
+        self.reset_links();
         self.snap_gain_smoothers();
         self.fill_chase();
     }
@@ -1703,6 +1990,7 @@ impl Player {
             adopt_static_values(voice, previous);
             voice.launch.adopt(&mut previous.launch, clock, frame);
 
+            voice.clips_silent = previous.clips_silent;
             voice.cur_left_gain = previous.cur_left_gain;
             voice.cur_right_gain = previous.cur_right_gain;
             if voice.pdc_out.delay == previous.pdc_out.delay {
@@ -1714,7 +2002,8 @@ impl Player {
                 }
             }
 
-            if moved {
+            // A track without an instrument may be playing one on another track.
+            if moved || (voice.plugin.is_none() && previous.plugin.is_none()) {
                 voice.pitch_dirty = previous.pitch_dirty;
                 voice.midi_init_dirty = previous.midi_init_dirty
                     || voice.mpe != previous.mpe
@@ -1747,11 +2036,8 @@ impl Player {
                         voice.chase.push(span);
                     }
                 }
-                if previous.audible && !voice.audible {
-                    if let Some(plugin) = voice.plugin.as_mut() {
-                        plugin.reset();
-                    }
-                }
+                // `refresh_running` resets the plugin if the track no longer has to run.
+                voice.running |= previous.running;
             }
         }
         for (i, (seat, live)) in
@@ -1768,6 +2054,31 @@ impl Player {
         for (a, b) in self.key_pdc.iter_mut().zip(old.key_pdc.iter_mut()) {
             if a.delay == b.delay {
                 std::mem::swap(a, b);
+            }
+        }
+        for tap in self.taps.iter_mut() {
+            let ends = (self.tracks[tap.from].track_id, self.tracks[tap.to].track_id);
+            let before = old.taps.iter_mut().find(|t| {
+                (old.tracks[t.from].track_id, old.tracks[t.to].track_id) == ends
+                    && t.point == tap.point
+                    && t.delay.delay == tap.delay.delay
+            });
+            if let Some(before) = before {
+                std::mem::swap(&mut tap.delay, &mut before.delay);
+            }
+        }
+        // Notes sounding through a connection stay with it. If it is gone, they end.
+        for before in old.links.iter_mut() {
+            let ends = (old.tracks[before.from].track_id, old.tracks[before.to].track_id);
+            let mut held = std::mem::take(&mut before.held);
+            let same = self.links.iter_mut().find(|l| {
+                (self.tracks[l.from].track_id, self.tracks[l.to].track_id) == ends
+                    && (l.output, l.track_in) == (before.output, before.track_in)
+            });
+            if let Some(link) = same {
+                link.held = held;
+            } else if let Some(to) = self.tracks.iter_mut().find(|t| t.track_id == ends.1) {
+                release_held(&mut held, &mut to.release);
             }
         }
         // Whatever stays behind is about to be destroyed on the control thread. Some formats
@@ -1830,7 +2141,7 @@ impl Player {
     /// 早先的「其余轨道全静音」会把独奏轨的混响总线一起哑掉——于是 solo 一条人声，空间感
     /// 也没了。下游跟随是主流 DAW 的行为（Pro Tools / Cubase / Logic 都如此）。
     ///
-    /// 可听性发生变化时重置插件，避免解除静音后残留悬挂的声部（音符的 NoteOff 可能已被丢弃）。
+    /// 可听性发生变化时的插件重置在 [`Player::refresh_running`] 里做：静音的轨道可能还被别的轨道取用。
     ///
     /// 实时安全：只做算术与字段写入，不分配内存（`solo_mask` 在构造时分配好）。
     fn refresh_mix(&mut self) {
@@ -1860,7 +2171,10 @@ impl Player {
                     let feeds_soloed_send = self.tracks[index].sends.iter().any(|s| {
                         !s.mute && self.solo_mask.get(s.target_index).copied().unwrap_or(false)
                     });
-                    if feeds_soloed_output || feeds_soloed_send {
+                    let plays_soloed = self.links.iter().any(|l| {
+                        l.from == index && l.output && self.solo_mask[l.to]
+                    });
+                    if feeds_soloed_output || feeds_soloed_send || plays_soloed {
                         self.solo_mask[index] = true;
                         changed = true;
                     }
@@ -1884,6 +2198,9 @@ impl Player {
                             }
                         }
                     }
+                    for link in self.links.iter().filter(|l| l.from == index && l.output) {
+                        changed |= !std::mem::replace(&mut self.solo_mask[link.to], true);
+                    }
                     for send in self.tracks[index].sends.iter() {
                         if let Some(flag) = self.solo_mask.get_mut(send.target_index) {
                             if !*flag {
@@ -1902,24 +2219,10 @@ impl Player {
             let want = !track.mute
                 && (!any_solo || self.solo_mask.get(index).copied().unwrap_or(false));
             if track.audible && !want {
-                if let Some(plugin) = track.plugin.as_mut() {
-                    plugin.reset();
-                }
-                track.pitch_dirty = true;
-                track.midi_init_dirty = true;
-                track.cc_last = [[-1; 128]; 16];
-                track.at_last = [-1; 16];
-                track.held = [0; 16];
-                track.release = [0; 16];
                 track.pdc_out.reset();
                 for d in track.send_pdc.iter_mut() {
                     d.reset();
                 }
-            }
-            // 不可听时不留补发：等它恢复可听，那个播放头早就过去了（补发会冒出一个
-            // 没头没尾的音）。
-            if !want {
-                track.chase.clear();
             }
             track.audible = want;
             // 自动化**覆盖**推子值（读取模式）：有曲线的参数以曲线为准。
@@ -2002,6 +2305,7 @@ impl Player {
         for d in self.key_pdc.iter_mut() {
             d.reset();
         }
+        self.reset_links();
         // 主总线插入链也要清：限幅器/压缩器的包络与延迟线不清，暂停后会继续出尾音。
         for fx in self.master_effects.iter_mut() {
             fx.reset();
@@ -2346,6 +2650,8 @@ impl Player {
             self.refresh_mix();
         }
 
+        self.refresh_running();
+
         let playing = self.playing;
         let block_start = self.position;
         let block_end = block_start + frames as u64;
@@ -2416,8 +2722,12 @@ impl Player {
             master_key_buf,
             tempo_map,
             sample_rate,
+            taps,
+            links,
+            master_latency,
             ..
         } = self;
+        let captures = meter.captures();
         let clock = Clock { map: tempo_map, sample_rate: *sample_rate };
 
         // 立体声长度：总线输入缓冲按它切片。
@@ -2444,11 +2754,12 @@ impl Player {
             // 即便本轨当前不可听，也要推进事件游标：否则解除静音时会把积压的历史
             // 音符一次性补发出去。停止时游标原地不动，恢复播放才不会跳音。
             scratch_events.clear();
-            if track.audible {
+            if track.running {
                 drain_release(&mut track.release, scratch_events, 0);
             }
+            let init_from = scratch_events.len();
             // 首块或复位后在音符前自动下发 RPN 0,6（MPE MCM）与 RPN 0,0（弯音范围）。
-            if track.audible && track.midi_init_dirty {
+            if track.running && track.midi_init_dirty {
                 track.midi_init_dirty = false;
                 if track.plugin.is_some() {
                     let total_cents = (track.pitch_bend_range * 100.0)
@@ -2473,9 +2784,10 @@ impl Player {
                     }
                 }
             }
+            let init = init_from..scratch_events.len();
             // seek / 静音后补一条弯音归零：插件内部可能还停在上一次的弯音位置。
             // 不可听时先记着，等真正开始处理这一轨的那一块再发（否则事件被 continue 丢掉）。
-            if track.audible && track.pitch_dirty {
+            if track.running && track.pitch_dirty {
                 track.pitch_dirty = false;
                 // MPE 下每条成员通道都有自己的弯音，归零要覆盖全部通道。
                 for channel in 0..16u8 {
@@ -2491,7 +2803,7 @@ impl Player {
             // 这是「无缝循环」缺一不可的一步：`seek` 只把游标挪到新的播放头，起点在它之前
             // 的音就再也收不到 NoteOn 了（游标只认 `frame >= 播放头` 的事件）。补发放在
             // 弯音归零之后、时间轴事件之前——同一帧里先归零弯音，再起音。
-            if playing && track.audible && !track.chase.is_empty() {
+            if playing && track.running && !track.chase.is_empty() {
                 for span in track.chase.drain(..) {
                     track.held[(span.channel & 0x0F) as usize] |= 1u128 << (span.note & 0x7F);
                     scratch_events.push(TimedMidiEvent {
@@ -2507,7 +2819,7 @@ impl Player {
             // MIDI CC / 通道压力自动化：逐块采样（约块率），只发**变化**的值。
             // 它必须作为 MIDI 事件送进乐器，而不是混音参数——延音踏板、调制轮、
             // 表情、明亮度、触后这些都由音源自己在内部解释；标准 MIDI，无需插件改造。
-            if playing && track.audible {
+            if playing && track.running {
                 for lane in track.lanes.iter() {
                     let Some(value) = lane.value_at(block_beats) else {
                         continue;
@@ -2557,13 +2869,14 @@ impl Player {
             if playing {
                 // Launched clips silence the arrangement from the frame they start on.
                 arrangement_frames = track.launch.takeover(clock, block_start, frames);
+                let clips_silent = track.clips_silent;
                 let arrangement_end = block_start + arrangement_frames as u64;
                 while let Some(ev) = track.events.get(track.cursor).copied() {
                     if ev.frame >= block_end {
                         break;
                     }
-                    if ev.frame >= block_start && ev.frame < arrangement_end {
-                        if track.audible {
+                    if ev.frame >= block_start && ev.frame < arrangement_end && !clips_silent {
+                        if track.running {
                             track_held(&mut track.held, ev.channel, &ev.event);
                         }
                         scratch_events.push(TimedMidiEvent {
@@ -2574,6 +2887,7 @@ impl Player {
                     }
                     track.cursor += 1;
                 }
+                let own_events = scratch_events.len();
                 track.launch.render(
                     clock,
                     block_start,
@@ -2582,10 +2896,15 @@ impl Player {
                         out: scratch_events,
                         held: &mut track.held,
                         release: &mut track.release,
-                        audible: track.audible,
+                        audible: track.running,
                         has_pitch: track.has_pitch,
                     },
                 );
+                if clips_silent {
+                    // The clip keeps its place, but the input is played instead.
+                    scratch_events.truncate(own_events);
+                    track.held = [0; 16];
+                }
             }
             track.launch.publish(meter, track.meter_slot, block_beats);
 
@@ -2600,11 +2919,41 @@ impl Player {
                 }
             }
 
+            if !track.midi_in.is_empty() {
+                scratch_events.append(&mut track.midi_in);
+                sort_events(scratch_events);
+            }
+            let (running, audible) = (track.running, track.audible);
+            let resampling = matches!(track.capture, Some((_, CaptureKind::Resampling)));
+            for link in links.iter_mut().filter(|link| link.from == idx) {
+                let passes = running && (audible || !link.after_mixer);
+                let target = &mut tracks[link.to];
+                if let (true, true, Some((slot, CaptureKind::Midi))) =
+                    (passes && playing, link.track_in, target.capture)
+                {
+                    let slot = captures.slot(slot);
+                    let recorded = slot.begin(block_start, 0);
+                    for (index, event) in scratch_events.iter().enumerate() {
+                        if !init.contains(&index) {
+                            slot.write_event(recorded, event.frame, event.channel, &event.event);
+                        }
+                    }
+                }
+                if passes && target.running && (target.monitoring || !link.track_in) {
+                    link.send(scratch_events, init.clone(), &mut target.midi_in);
+                } else if target.running {
+                    drain_release(&mut link.held, &mut target.midi_in, 0);
+                } else {
+                    link.held = [0; 16];
+                }
+            }
+            let track = &mut tracks[idx];
+
             if bus_in[idx].len() < stereo {
                 bus_in[idx].resize(stereo, 0.0);
             }
 
-            if !track.audible {
+            if !running {
                 // 不可听：丢弃累积到的总线输入（被静音的总线不该把上游信号透出去）。
                 bus_in[idx][..stereo].fill(0.0);
                 if playing {
@@ -2643,11 +2992,20 @@ impl Player {
             // 不同——音频片段没有这种需求）。
             if playing {
                 let n = arrangement_frames;
-                for playback in track.audio.iter_mut() {
-                    mix_faded(playback, block_start, &mut left[..n], &mut right[..n], false, n < frames);
+                if track.clips_silent {
+                    track.launch.mix(None);
+                } else {
+                    for playback in track.audio.iter_mut() {
+                        mix_faded(
+                            playback, block_start, &mut left[..n], &mut right[..n], false, n < frames,
+                        );
+                    }
+                    track.launch.mix(Some((&mut *left, &mut *right)));
                 }
-                track.launch.mix(Some((&mut *left, &mut *right)));
             }
+            let feed = TapFeed { from: idx, captures, playing, block_start, frames };
+            feed.run(taps, tracks, bus_in, |tap| tap.point == TapPoint::PreFx, |i| (left[i], right[i]));
+            let track = &mut tracks[idx];
             // 效果链：输入就是上一级的输出（就地处理）。效果器不收 MIDI 事件。
             // 旁通的槽位直接跳过（实例与状态保留），接侧链的槽位把键缓冲递给它。
             {
@@ -2679,6 +3037,12 @@ impl Player {
                 }
             }
 
+            feed.run(taps, tracks, bus_in, |tap| tap.point == TapPoint::PostFx, |i| (left[i], right[i]));
+            let track = &mut tracks[idx];
+            if !audible {
+                feed.run(taps, tracks, bus_in, |tap| tap.point == TapPoint::PostMixer, |_| (0.0, 0.0));
+                continue;
+            }
             // 推子后的信号：经逐样本增益平滑与 PDC 对齐后送到指定子混音总线或 master，并按发送**复制**一份到目标总线。
             let gl_target = track.left_gain;
             let gr_target = track.right_gain;
@@ -2688,10 +3052,17 @@ impl Player {
             let mut cur_gr = start_gr;
             let mut peak_l = 0.0f32;
             let mut peak_r = 0.0f32;
-            if track.suppress_output {
+            if track.suppress_output || resampling {
                 for _ in 0..frames {
                     cur_gl = smooth_gain_step(cur_gl, gl_target, gain_smooth_coef);
                     cur_gr = smooth_gain_step(cur_gr, gr_target, gain_smooth_coef);
+                }
+            } else if track.sends_only {
+                for i in 0..frames {
+                    cur_gl = smooth_gain_step(cur_gl, gl_target, gain_smooth_coef);
+                    cur_gr = smooth_gain_step(cur_gr, gr_target, gain_smooth_coef);
+                    peak_l = peak_l.max((left[i] * cur_gl).abs());
+                    peak_r = peak_r.max((right[i] * cur_gr).abs());
                 }
             } else if let Some(target_idx) = track.output {
                 if bus_in[target_idx].len() < stereo {
@@ -2720,7 +3091,7 @@ impl Player {
             }
             track.cur_left_gain = cur_gl;
             track.cur_right_gain = cur_gr;
-            if !track.sidechain_only {
+            if !track.sidechain_only && !resampling {
                 for (si, send) in track.sends.iter().enumerate() {
                     if send.mute {
                         continue;
@@ -2782,6 +3153,24 @@ impl Player {
                     .filter_map(|fx| fx.gain_reduction_db())
                     .fold(0.0f32, f32::max);
                 meter.publish_track(track.meter_slot, peak_l, peak_r, gr_db);
+            }
+            let (mut t_gl, mut t_gr) = (start_gl, start_gr);
+            for i in 0..frames {
+                t_gl = smooth_gain_step(t_gl, gl_target, gain_smooth_coef);
+                t_gr = smooth_gain_step(t_gr, gr_target, gain_smooth_coef);
+                left[i] *= t_gl;
+                right[i] *= t_gr;
+            }
+            feed.run(taps, tracks, bus_in, |tap| tap.point == TapPoint::PostMixer, |i| {
+                (left[i], right[i])
+            });
+        }
+        if playing {
+            for track in tracks.iter() {
+                if let Some((slot, CaptureKind::Midi)) = track.capture {
+                    let slot = captures.slot(slot);
+                    slot.commit(slot.begin(block_start, 0), frames);
+                }
             }
         }
 
@@ -2847,6 +3236,18 @@ impl Player {
             .filter_map(|fx| fx.gain_reduction_db())
             .fold(0.0f32, f32::max);
         meter.publish_master(master_peak_l, master_peak_r, master_gr);
+        if playing {
+            for track in tracks.iter() {
+                if let Some((slot, CaptureKind::Resampling)) = track.capture {
+                    let slot = captures.slot(slot);
+                    let recorded = slot.begin(block_start, *master_latency);
+                    for (i, frame) in out.chunks_exact(2).enumerate() {
+                        slot.write(recorded, i, frame[0], frame[1]);
+                    }
+                    slot.commit(recorded, frames);
+                }
+            }
+        }
 
         // 节拍器：按速度表在整数拍上打点（重音在小节头）。加在**总输出之后**——不受推子 /
         // 静音影响，永远听得见。只在播放时出声。
@@ -3058,6 +3459,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "Lead".into(),
             instrument: Some(PluginInstance {
@@ -4275,6 +4677,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(2),
             name: "Bass".into(),
             instrument: Some(PluginInstance {
@@ -4409,6 +4812,7 @@ mod tests {
         Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(id),
             name: name.into(),
             instrument: Some(PluginInstance {
@@ -4673,6 +5077,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "T".into(),
             instrument: Some(PluginInstance {
@@ -4772,6 +5177,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "T".into(),
             instrument: Some(PluginInstance {
@@ -5577,6 +5983,7 @@ mod tests {
         let mk_track = |id: u64, name: &str, inst: Option<&str>, output: Option<TrackId>| Track {
             meta: None,
             output,
+            routing: Default::default(),
             id: TrackId(id),
             name: name.into(),
             instrument: inst.map(PluginInstance::new),
@@ -5759,6 +6166,7 @@ mod tests {
         let mk_track = |id: u64, effects: Vec<PluginInstance>| Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(id),
             name: format!("T{id}"),
             instrument: Some(PluginInstance::new("test.imp")),
@@ -5844,6 +6252,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "T".into(),
             instrument: Some(PluginInstance::new("test.unity")),

@@ -10,7 +10,7 @@ import * as api from "@/api/tauri";
 import { useI18n } from "@/i18n";
 import { useParamBindingsStore } from "@/stores/paramBindings";
 import { useSettingsStore } from "@/stores/settings";
-import type { AutomationPoint, ClipPlacement, ClipRef, HistoryState, Keyframe, MixerState, MpeConfig, Note, NoteEdit, NotePatch, NoteTag, Project, ProjectHistoryEntry, Send } from "@/api/types";
+import type { AutomationPoint, ClipPlacement, ClipRef, HistoryState, Keyframe, MixerState, MpeConfig, Note, NoteEdit, NotePatch, NoteTag, Project, ProjectHistoryEntry, RoutingUpdate, Send } from "@/api/types";
 import { meterAt, meterBeatAt, tempoAt } from "@/utils/tempo";
 
 /**
@@ -536,6 +536,24 @@ export const useProjectStore = defineStore("project", () => {
     return edit(() => api.setSends(track, sends));
   }
 
+  function setTrackRouting(updates: RoutingUpdate[]): Promise<void> {
+    return edit(() => api.setTrackRouting(updates));
+  }
+
+  /** Arm a track for recording. Without `add`, it is the only one. */
+  function toggleArmed(track: number, add: boolean): Promise<void> {
+    const arm = !project.value?.tracks.find((t) => t.id === track)?.routing?.armed;
+    const updates = (project.value?.tracks ?? [])
+      .map((t) => ({ t, armed: t.id === track ? arm : t.routing?.armed === true && add }))
+      .filter(({ t, armed }) => (t.routing?.armed === true) !== armed)
+      .map(({ t, armed }) => ({
+        track: t.id,
+        routing: { ...t.routing, armed },
+        output: t.output ?? null,
+      }));
+    return setTrackRouting(updates);
+  }
+
   /**
    * 设置一条自动化车道（整体替换；空 `points` = 删除该车道）。
    *
@@ -783,6 +801,8 @@ export const useProjectStore = defineStore("project", () => {
     setSolo,
     setMasterGain,
     setSends,
+    setTrackRouting,
+    toggleArmed,
     setAutomation,
     monitorMix,
     setTempo,

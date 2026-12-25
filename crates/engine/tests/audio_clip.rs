@@ -71,6 +71,7 @@ fn project_with_audio(path: &str, start_beats: f64, length_beats: f64) -> Projec
     p.tracks.push(Track {
         meta: None,
         output: None,
+        routing: Default::default(),
         id: TrackId(1),
         name: "Audio".into(),
         instrument: None,
@@ -279,6 +280,7 @@ fn muting_or_soloing_mid_playback_keeps_audio_clips_on_the_timeline() {
     project.tracks.push(Track {
         meta: None,
         output: None,
+        routing: Default::default(),
         id: TrackId(2),
         name: "Empty".into(),
         instrument: None,

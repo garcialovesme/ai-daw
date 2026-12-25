@@ -15,6 +15,7 @@ import { computed, onMounted, onUnmounted } from "vue";
 import { MusicalNoteIcon, SpeakerWaveIcon, RectangleStackIcon } from "@heroicons/vue/24/outline";
 import Md3Slider from "@/components/common/Md3Slider.vue";
 import Tooltip from "@/components/common/Tooltip.vue";
+import InOutSection from "@/components/workspace/InOutSection.vue";
 import ChannelMeter from "@/components/common/ChannelMeter.vue";
 import { useProjectStore } from "@/stores/project";
 import { useSelectionStore } from "@/stores/selection";
@@ -253,12 +254,7 @@ onUnmounted(() => meters.stop());
           </div>
         </div>
 
-        <div v-if="!s.master" class="field">
-          <span class="field-label">{{ i18n.t("mix.output") }}</span>
-          <span class="out-value" :title="i18n.t('mix.outputMasterHint')">
-            {{ i18n.t("mix.master") }}
-          </span>
-        </div>
+        <InOutSection v-if="!s.master && layout.showInOut" class="strip-io" :track-id="s.id" />
 
         <div v-if="!s.master" class="field">
           <span class="field-label">{{ i18n.t("mix.pan") }}</span>
@@ -439,20 +435,6 @@ onUnmounted(() => meters.stop());
 .kind-icon {
   width: 15px;
   height: 15px;
-}
-.out-value {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 15px;
-  line-height: 15px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background-color: rgb(var(--md-on-surface) / 0.04);
-  color: rgb(var(--md-on-surface-variant));
-  font-size: 8.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .hue.master {
   background-color: rgb(var(--md-primary));
@@ -688,5 +670,8 @@ onUnmounted(() => meters.stop());
   align-self: center;
   margin: 0 12px;
   color: rgb(var(--md-on-surface-muted));
+}
+.strip-io {
+  padding: 0 0 4px;
 }
 </style>

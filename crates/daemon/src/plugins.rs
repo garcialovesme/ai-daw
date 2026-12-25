@@ -586,6 +586,7 @@ mod tests {
             project.tracks.push(Track {
                 meta: None,
                 output: None,
+                routing: Default::default(),
                 id: TrackId(1),
                 name: "T".into(),
                 instrument: Some(PluginInstance {

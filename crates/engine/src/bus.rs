@@ -1,7 +1,9 @@
 use crate::apply::apply;
 use crate::command::Command;
 use crate::event::{Actor, Event};
-use crate::model::{ClipId, Project, Session, Slot, TrackId};
+use crate::model::{
+    ClipId, Monitor, Project, Session, Slot, TrackId, TrackInput,
+};
 use crate::op::{describe, OpRecord};
 use crate::tempo::TempoMap;
 
@@ -1077,7 +1079,7 @@ impl Engine {
                 } else if let Some(dst) = output {
                     *dst != *track
                         && self.project.track(*dst).is_some()
-                        && !would_create_route_cycle(&self.project, *track, *dst)
+                        && !self.project.routes_loop(*track, *dst)
                 } else {
                     true
                 };
@@ -1089,6 +1091,40 @@ impl Engine {
                     track: *track,
                     output: *output,
                 }]
+            }
+            Command::SetTrackRouting { track, routing } => {
+                let Some(current) = self.project.track(*track) else { return vec![] };
+                let mut routing = *routing;
+                // Judge each connection without the one it replaces.
+                let mut without = self.project.clone();
+                if let Some(t) = without.track_mut(*track) {
+                    t.routing.input = TrackInput::External;
+                    t.routing.midi_to = None;
+                }
+                let exists = |id: TrackId| id != *track && without.track(id).is_some();
+                if let TrackInput::Track { track: from, .. } = routing.input {
+                    if !exists(from) || without.routes_loop(from, *track) {
+                        return vec![];
+                    }
+                    if let Some(t) = without.track_mut(*track) {
+                        t.routing.input = routing.input;
+                    }
+                }
+                if let Some(to) = routing.midi_to {
+                    if without.track(to.track).is_none()
+                        || without.routes_loop(*track, to.track)
+                    {
+                        return vec![];
+                    }
+                }
+                // Reading the main output while playing into it would howl.
+                if routing.input == TrackInput::Resampling && routing.monitor == Some(Monitor::In) {
+                    routing.monitor = None;
+                }
+                if current.routing == routing {
+                    return vec![];
+                }
+                vec![Event::TrackRoutingChanged { actor: actor.clone(), track: *track, routing }]
             }
             Command::SetAutomation {
                 track,
@@ -1913,29 +1949,6 @@ impl Engine {
     }
 }
 
-/// 判定将 `track` 路由到 `dst` 是否会在工程总线上形成有向环。
-pub fn would_create_route_cycle(project: &Project, track: TrackId, dst: TrackId) -> bool {
-    let mut stack = vec![dst];
-    let mut visited = std::collections::HashSet::new();
-    while let Some(curr) = stack.pop() {
-        if curr == track {
-            return true;
-        }
-        if !visited.insert(curr) {
-            continue;
-        }
-        if let Some(t) = project.track(curr) {
-            if let Some(out) = t.output {
-                stack.push(out);
-            }
-            for s in &t.sends {
-                stack.push(s.target);
-            }
-        }
-    }
-    false
-}
-
 /// 当前 Unix 毫秒时间（操作记录的时间戳）。
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
@@ -2584,6 +2597,7 @@ mod tests {
         loaded.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(7),
             name: "Lead".into(),
             instrument: Some(PluginInstance {

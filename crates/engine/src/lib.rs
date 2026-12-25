@@ -3,6 +3,7 @@
 pub mod apply;
 pub mod audio;
 pub mod bus;
+pub mod capture;
 pub mod command;
 pub mod command_queue;
 pub mod compose;

@@ -285,6 +285,43 @@ export interface PluginInstance {
   sidechain?: { track: number };
 }
 
+export type TrackKind = "audio" | "midi";
+
+/** Where along a track's signal path another track listens in. */
+export type TapPoint = "pre_fx" | "post_fx" | "post_mixer";
+
+/** `external` = the audio interface or all MIDI inputs, `resampling` = the main output. */
+export type TrackInput =
+  | { from: "external" | "none" | "resampling" }
+  | { from: "track"; track: number; tap?: TapPoint };
+
+export type Monitor = "in" | "auto" | "off";
+
+export interface MidiOutput {
+  track: number;
+  /** Through the input of the target instead of straight to its instrument. */
+  track_in?: boolean;
+}
+
+export interface TrackRouting {
+  /** Set by the user; otherwise the content decides. */
+  kind?: TrackKind;
+  input?: TrackInput;
+  /** Default: off for audio, auto for MIDI. */
+  monitor?: Monitor;
+  armed?: boolean;
+  midi_to?: MidiOutput;
+  /** The audio output reaches only the sends. */
+  sends_only?: boolean;
+}
+
+/** New routing for one track. `output`: `null` = the main output. */
+export interface RoutingUpdate {
+  track: number;
+  routing: TrackRouting;
+  output: number | null;
+}
+
 export interface Track {
   id: number;
   name: string;
@@ -297,6 +334,8 @@ export interface Track {
   sends?: Send[];
   /** 子混音输出目标轨道 id；缺省/null 表示直通 Master。 */
   output?: number | null;
+  /** Input, monitoring and the other outputs; absent when untouched. */
+  routing?: TrackRouting;
   /** 自动化车道；空数组时后端不写这个键。 */
   automation?: AutomationLane[];
   /** 编曲元数据（分工 / 目标音域）；为空时后端不写这个键。 */

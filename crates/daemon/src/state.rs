@@ -36,13 +36,12 @@ pub fn with_editor_windows<R>(
     EDITOR_WINDOWS.with(|windows| f(&mut windows.borrow_mut()))
 }
 
-/// 一次录音的目标位置。
-#[derive(Debug, Clone, Copy)]
-pub struct RecordingTarget {
-    /// 录音落在哪条轨道。
-    pub track: TrackId,
-    /// 录音起点（拍）。
-    pub start: f64,
+/// A recording in progress.
+pub struct ActiveRecording {
+    /// Where the audio from the input device goes: track and beat.
+    pub device: Option<(TrackId, f64)>,
+    /// Tracks that record other tracks or the main output.
+    pub internal: Option<crate::take::Recording>,
 }
 
 /// 应用共享状态：进程内持有唯一的引擎实例与音频引擎句柄。
@@ -98,7 +97,7 @@ pub struct AppState {
     /// 新建 / 打开工程时换新键；从历史恢复时沿用那份快照的键。
     pub project_key: Mutex<String>,
     /// 正在进行的一次录音的目标：`record_start` 记下，`record_stop` 取走。
-    pub recording: Mutex<Option<RecordingTarget>>,
+    pub recording: Mutex<Option<ActiveRecording>>,
     /// MIDI 输入连接（虚拟键盘 / 硬件键盘）。
     pub midi: crate::midi_input::MidiInputManager,
     /// 「工程已经装进音频宿主」的一次性开关：见 [`AppState::start_audio`]。
@@ -251,12 +250,12 @@ impl AppState {
     }
 
     /// 记下本次录音的目标。
-    pub fn set_recording(&self, target: Option<RecordingTarget>) {
+    pub fn set_recording(&self, target: Option<ActiveRecording>) {
         *self.recording.lock().unwrap() = target;
     }
 
     /// 取走（并清空）本次录音的目标。
-    pub fn take_recording(&self) -> Option<RecordingTarget> {
+    pub fn take_recording(&self) -> Option<ActiveRecording> {
         self.recording.lock().unwrap().take()
     }
 

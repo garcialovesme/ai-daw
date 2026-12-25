@@ -656,6 +656,7 @@ pub fn run() {
             ai_daw_daemon::commands::set_solo,
             ai_daw_daemon::commands::set_master_gain,
             ai_daw_daemon::commands::set_sends,
+            ai_daw_daemon::commands::set_track_routing,
             ai_daw_daemon::commands::set_automation,
             ai_daw_daemon::commands::monitor_track_mix,
             ai_daw_daemon::commands::monitor_param,

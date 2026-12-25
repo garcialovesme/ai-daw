@@ -55,6 +55,7 @@ pub mod soundfont_store;
 pub mod soundfonts;
 pub mod state;
 pub mod svc;
+pub mod take;
 pub mod tauri_api;
 pub mod voices;
 pub mod yue;

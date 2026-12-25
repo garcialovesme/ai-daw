@@ -128,6 +128,7 @@ pub struct MeterBank {
     tracks: Box<[MeterSlot]>,
     master: MeterSlot,
     engine: EngineLoad,
+    captures: crate::capture::CaptureBank,
     launch: Box<[LaunchSlot]>,
 }
 
@@ -192,8 +193,14 @@ impl MeterBank {
             tracks: (0..METER_SLOTS).map(|_| MeterSlot::default()).collect(),
             master: MeterSlot::default(),
             engine: EngineLoad::default(),
+            captures: Default::default(),
             launch: (0..METER_SLOTS).map(|_| LaunchSlot::default()).collect(),
         }
+    }
+
+    /// Recordings of track inputs. They live here because, like the meters, they outlast a player.
+    pub fn captures(&self) -> &crate::capture::CaptureBank {
+        &self.captures
     }
 
     /// Publish what a track plays from the Session View. `queued`: `Some(None)` = about to stop.

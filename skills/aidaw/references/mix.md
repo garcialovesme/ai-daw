@@ -17,6 +17,7 @@
 | `preview_track_mix` | `track`,`gain_db?`,`pan?`,`mute?`,`solo?` | **实时预听**一轨的混音值：不写工程、不进撤销（与界面拖动推子一致）。要让改动落地仍用 `set_gain` 等。 |
 
 **要点**
+- **轨道间路由**：`set_track_routing` 让一条轨道取另一条的音频或 MIDI（`input="track"`、`input_track`、`tap`，要听到需 `monitor="in"`），或把音符送去别的轨道的乐器（`midi_to`）。
 - **子混音编组 vs 发送**：`set_track_output(track, bus_id)` 是**主输出改道**（干湿全进 Drum/Vocal/Mix Bus）；`set_sends` 是**额外并联复制**（混响/延迟发送，支持 `"pre"` 推子前取点与 `mute` 开关）。
 - **自动延迟补偿（PDC）**：播放器按 DAG 路由图逐路累加内置限幅器及 VST3/CLAP/AU 插件自报的 `latency_samples()`，自动对较早到达的并联支路、send 支路与侧链键插入对齐延迟，保持相位不漂移。
 - **总线与独奏**：独奏一条轨道时，其上游馈入轨与下游 `output`/`sends` 总线都会自动保持发声；反馈环路由会被命令校验直接拒绝。

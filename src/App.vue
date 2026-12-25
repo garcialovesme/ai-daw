@@ -92,6 +92,8 @@ useWebMonitor();
  * 灵感页不在此列——它和编排 / 编辑 / 乐谱 / 混音一样保留左右两栏（顶栏的品牌区就在左栏里），
  * 唯一的差别是它没有下窗口（下窗口只长在编排 / 编辑里）。 */
 const isSettings = computed(() => route.path.startsWith("/settings"));
+/** In the editor the notes need the room. */
+const showInOut = computed(() => layout.showInOut && route.name === "arrange");
 const showTrackList = computed(() => layout.showTrackHeaders && !route.meta.tracksAreColumns);
 
 /** 独立窗口的路由前缀。 */
@@ -583,6 +585,11 @@ function onKey(e: KeyboardEvent): void {
     layout.showBrowser = !layout.showBrowser;
     return;
   }
+  if (mod && e.altKey && !e.shiftKey && e.code === "KeyI") {
+    e.preventDefault();
+    layout.showInOut = !layout.showInOut;
+    return;
+  }
   if (mod && e.altKey && !e.shiftKey && e.code === "KeyL") {
     e.preventDefault();
     layout.showDevices = !layout.showDevices;
@@ -818,7 +825,8 @@ onUnmounted(() => {
           v-if="showTrackList"
           :agent-tracks="aiTracks"
           :reserve-bottom="layout.arrangeBottomInset"
-          :style="{ width: `${layout.trackWidth}px`, flex: '0 0 auto' }"
+          :in-out="showInOut"
+          :style="{ width: `${layout.trackWidth + (showInOut ? 200 : 0)}px`, flex: '0 0 auto' }"
         />
         <PanelResizer v-if="showTrackList" side="left" @resize="onResizeLeft" />
       </template>

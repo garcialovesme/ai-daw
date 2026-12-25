@@ -7,8 +7,9 @@
  * 每行可：选中（驱动检查器与钢琴卷帘）、静音 / 独奏、删除。
  */
 import { onMounted, ref, watch } from "vue";
-import { PlusIcon, TrashIcon } from "@heroicons/vue/24/outline";
+import { ArrowsRightLeftIcon, PlusIcon, TrashIcon } from "@heroicons/vue/24/outline";
 import Tooltip from "@/components/common/Tooltip.vue";
+import InOutSection from "@/components/workspace/InOutSection.vue";
 import PanelIcon from "@/components/common/PanelIcon.vue";
 import EmptyCanvas from "@/components/onboarding/EmptyCanvas.vue";
 import { useProjectStore } from "@/stores/project";
@@ -33,7 +34,7 @@ const i18n = useI18n();
  * （列表比网格多出一截可视区，就会更早停下）。编排视图实测后传进来；
  * 编辑视图没有这两块，传 0 / 不传。
  */
-defineProps<{ agentTracks?: number[]; reserveBottom?: number }>();
+defineProps<{ agentTracks?: number[]; reserveBottom?: number; inOut?: boolean }>();
 
 const listEl = ref<HTMLElement | null>(null);
 let applying = false;
@@ -123,6 +124,17 @@ onMounted(() => {
         </button>
       </Tooltip>
       <span class="heads-title text-label-sm">{{ i18n.t("tracks.title") }}</span>
+      <Tooltip :text="i18n.t('routing.toggle')" align="end">
+        <button
+          class="btn-icon"
+          :class="{ lit: layout.showInOut }"
+          :aria-pressed="layout.showInOut"
+          :aria-label="i18n.t('routing.toggle')"
+          @click="layout.showInOut = !layout.showInOut"
+        >
+          <ArrowsRightLeftIcon class="w-4 h-4" />
+        </button>
+      </Tooltip>
       <Tooltip :text="i18n.t('tracks.add')" align="end">
         <button class="btn-icon" :aria-label="i18n.t('tracks.add')" @click="addTrack">
           <PlusIcon class="w-4 h-4" />
@@ -152,7 +164,20 @@ onMounted(() => {
           </span>
         </div>
 
+        <InOutSection v-if="inOut" class="row-io" :track-id="track.id" wide />
+
         <div class="row-actions">
+          <Tooltip :text="i18n.t(track.routing?.armed ? 'tracks.disarm' : 'tracks.arm')">
+            <button
+              class="row-btn mini arm"
+              :class="{ on: track.routing?.armed }"
+              :aria-pressed="track.routing?.armed ?? false"
+              :aria-label="i18n.t('tracks.armNamed', { name: track.name })"
+              @click.stop="store.toggleArmed(track.id, $event.ctrlKey || $event.metaKey)"
+            >
+              ●
+            </button>
+          </Tooltip>
           <Tooltip :text="track.mixer.mute ? i18n.t('tracks.unmute') : i18n.t('tracks.mute')">
             <button
               class="row-btn mini"
@@ -389,6 +414,19 @@ onMounted(() => {
   background-color: rgb(var(--md-error));
   border-color: rgb(var(--md-error));
   color: rgb(var(--md-on-error));
+}
+.row-btn.arm {
+  color: rgb(var(--md-error));
+}
+.row-btn.arm.on {
+  color: rgb(var(--md-on-error));
+}
+.row-io {
+  position: relative;
+  flex: 0 0 192px;
+}
+.btn-icon.lit {
+  color: rgb(var(--md-primary));
 }
 .row-btn.solo.on {
   background-color: rgb(var(--md-primary));

@@ -2,7 +2,7 @@ use crate::model::{
     ArticulationSource, ArticulationSwitch, AudioSource, AutomationPoint, BeatFilter, ClipId,
     ClipPlacement, ClipRef, CueSheetPlan, FitMode, HarmonyBar, LaunchQuantize, MidiEventAt, MpeConfig, Note,
     NoteEdit, NotePatch, NoteRange, NoteTag, PanLaw, PitchRange, PluginInstance, Section, Send, SlotContent,
-    StrumDirection, TrackId, VelocityShape,
+    StrumDirection, TrackId, TrackRouting, VelocityShape,
 };
 
 /// 命令：期望的状态变更请求。
@@ -196,6 +196,11 @@ pub enum Command {
     SetTrackOutput {
         track: TrackId,
         output: Option<TrackId>,
+    },
+    /// Set the input, monitoring, arming and extra outputs of a track.
+    SetTrackRouting {
+        track: TrackId,
+        routing: TrackRouting,
     },
     /// 设置一条自动化车道（**整体替换**该参数的曲线；`points` 为空 = 删除该车道）。
     ///

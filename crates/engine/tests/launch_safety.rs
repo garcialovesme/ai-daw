@@ -5,8 +5,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ai_daw_engine::model::{
-    Clip, ClipId, LaunchQuantize, Note, PitchExpression, PluginInstance, Project, Slot, Track,
-    TrackId,
+    Clip, ClipId, LaunchQuantize, MidiOutput, Monitor, Note, PitchExpression, PluginInstance,
+    Project, Slot, TapPoint, Track, TrackId, TrackInput, TrackRouting,
 };
 use ai_daw_engine::player::Player;
 use ai_daw_engine::registry::PluginRegistry;
@@ -69,6 +69,7 @@ fn project() -> Project {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(id),
             name: String::new(),
             instrument: Some(PluginInstance::new("builtin.synth")),
@@ -88,6 +89,17 @@ fn project() -> Project {
             });
         }
     }
+    // Notes from another track, and audio tapped from another track.
+    let mut player = Track { id: TrackId(4), instrument: None, ..p.tracks[0].clone() };
+    player.routing.midi_to = Some(MidiOutput { track: TrackId(1), track_in: false });
+    p.tracks.push(player);
+    let mut listener = Track { id: TrackId(5), instrument: None, clips: vec![], ..p.tracks[0].clone() };
+    listener.routing = TrackRouting {
+        input: TrackInput::Track { track: TrackId(2), tap: TapPoint::PreFx },
+        monitor: Some(Monitor::In),
+        ..Default::default()
+    };
+    p.tracks.push(listener);
     p
 }
 

@@ -234,6 +234,11 @@ fn describe_one(project: &Project, command: &Command) -> (String, Option<String>
                 .map(|id| vec![num("output", id.0 as f64)])
                 .unwrap_or_default(),
         ),
+        Command::SetTrackRouting { track, routing } => (
+            "set_track_routing",
+            track_name(project, *track),
+            vec![text("routing", format!("{routing:?}"))],
+        ),
         Command::SetAutomation {
             track,
             param,

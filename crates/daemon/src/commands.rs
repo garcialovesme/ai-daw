@@ -2468,6 +2468,43 @@ pub fn set_sends(
     )
 }
 
+/// New routing for one track.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct RoutingUpdate {
+    pub track: TrackId,
+    pub routing: ai_daw_engine::model::TrackRouting,
+    /// Track that takes the audio output; `None` = the main output.
+    #[serde(default)]
+    pub output: Option<TrackId>,
+}
+
+/// Set the inputs and outputs of tracks, as one undo step. Connections that would make a loop are
+/// left out.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn set_track_routing(
+    app: crate::tauri_api::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    updates: Vec<RoutingUpdate>,
+) -> Project {
+    run_all(&app, &state, Actor::Human, routing_commands(&state, &updates)).0
+}
+
+/// The commands for `updates`, without those that change nothing.
+pub(crate) fn routing_commands(state: &AppState, updates: &[RoutingUpdate]) -> Vec<Command> {
+    let engine = state.engine.lock().unwrap();
+    let mut commands = Vec::new();
+    for RoutingUpdate { track, routing, output } in updates.iter().copied() {
+        let Some(current) = engine.project().track(track) else { continue };
+        if current.output != output {
+            commands.push(Command::SetTrackOutput { track, output });
+        }
+        if current.routing != routing {
+            commands.push(Command::SetTrackRouting { track, routing });
+        }
+    }
+    commands
+}
+
 /// 设置一条自动化车道（整体替换该参数的曲线；空 `points` = 删除该车道）。
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_automation(
@@ -4024,30 +4061,62 @@ pub fn midi_input_device(state: State<'_, Arc<AppState>>) -> Option<String> {
     state.midi.device()
 }
 
-/// 开始录音：打开输入设备、开始采集，并从播放头走带。
+/// Start recording on `tracks` at beat `start` and run the transport.
+///
+/// A track whose input is another track or the main output records that. The first other audio
+/// track records `device`.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn record_start(
     state: State<'_, Arc<AppState>>,
-    track: u64,
+    tracks: Vec<u64>,
     start: f64,
     device: Option<String>,
 ) -> Result<(), String> {
-    record_start_impl(&state, track, start, device)
+    record_start_impl(&state, &tracks, start, device)
 }
 
 /// 开始录音的共用实现（界面命令与 MCP 工具共用）。
 pub(crate) fn record_start_impl(
     state: &AppState,
-    track: u64,
+    tracks: &[u64],
     start: f64,
     device: Option<String>,
 ) -> Result<(), String> {
+    let start = ai_daw_engine::model::Clip::normalize_start(start);
+    let transport = state.audio.snapshot();
+    let (internal, external, frame) = {
+        let engine = state.engine.lock().unwrap();
+        let project = engine.project();
+        let mut internal = Vec::new();
+        let mut external = None;
+        for id in tracks.iter().map(|id| TrackId(*id)) {
+            match crate::take::internal_source(project, id) {
+                Some(kind) => internal.push((id, kind)),
+                None => external = external.or(Some(id)),
+            }
+        }
+        let seconds = TempoMap::from_transport(&project.transport).beats_to_seconds(start);
+        (internal, external, (seconds * f64::from(transport.sample_rate)).round() as u64)
+    };
     // 录音前挂载输入流：这里**要等**确认，设备打不开才好立刻提示。
-    state.audio.arm_input(device, true)?;
-    state.audio.start_recording()?;
-    state.set_recording(Some(crate::state::RecordingTarget {
-        track: TrackId(track),
-        start,
+    if external.is_some() {
+        state.audio.arm_input(device, true)?;
+    }
+    if !transport.available {
+        return Err(transport.error.unwrap_or_else(|| "no audio output".into()));
+    }
+    // An unfinished recording must not keep its slots.
+    drop(state.take_recording());
+    let _ = state.audio.send(TransportCommand::Pause);
+    let _ = state.audio.send(TransportCommand::Seek { frame });
+    if external.is_some() {
+        state.audio.start_recording()?;
+    }
+    let internal = (!internal.is_empty())
+        .then(|| crate::take::Recording::start(&state.audio.meter(), &internal));
+    state.set_recording(Some(crate::state::ActiveRecording {
+        device: external.map(|id| (id, start)),
+        internal,
     }));
     let _ = state.audio.send(TransportCommand::Play);
     Ok(())
@@ -4068,60 +4137,77 @@ pub(crate) fn record_stop_as(
 ) -> Result<Option<Project>, String> {
     let state = app.state::<Arc<AppState>>();
     let _ = state.audio.send(TransportCommand::Pause);
-    let target = state.take_recording();
-    let captured = state.audio.stop_recording()?;
-    let (Some(target), Some(audio)) = (target, captured) else {
-        return Ok(None);
-    };
-    if audio.frames() == 0 {
+    let Some(recording) = state.take_recording() else { return Ok(None) };
+    let mut commands = Vec::new();
+    if let Some((track, start)) = recording.device {
+        if let Some(audio) = state.audio.stop_recording()?.filter(|a| a.frames() > 0) {
+            commands.push(recorded_clip(app, &state, track, start, audio)?);
+        }
+    }
+    if let Some(internal) = recording.internal {
+        // Let the audio thread finish its block.
+        let patience = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while state.audio.snapshot().playing && std::time::Instant::now() < patience {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let rate = f64::from(state.audio.snapshot().sample_rate);
+        let map = {
+            let engine = state.engine.lock().unwrap();
+            TempoMap::from_transport(&engine.project().transport)
+        };
+        for (track, take) in internal.finish() {
+            if let Some((start, length, notes)) = take.to_midi_clip(&map, rate) {
+                commands.push(Command::AddMidiClip { track, start, length, notes });
+            } else if !take.audio.is_empty() {
+                let start = map.seconds_to_beats(take.start as f64 / rate);
+                let audio = DecodedAudio { sample_rate: rate, channels: 2, samples: take.audio.into() };
+                commands.push(recorded_clip(app, &state, track, start, audio)?);
+            }
+        }
+    }
+    if commands.is_empty() {
         return Ok(None);
     }
-
-    // 落盘到「应用数据目录 /recordings/rec-<epochms>.wav」。
-    let path = recording_path(app)?;
-    let audio = Arc::new(audio);
-    let rate = audio.sample_rate.round().max(1.0) as u32;
-    {
-        let mut buffer = AudioBuffer::silence(audio.channels, audio.frames());
-        buffer.data_mut().copy_from_slice(&audio.samples);
-        ai_daw_engine::wav::write_wav(&path, &buffer, rate).map_err(|e| e.to_string())?;
-    }
-
-    // 免去立刻重解码，并追加一条可撤销的音频片段。
-    state.assets.insert(&path, Arc::clone(&audio));
-    let start = ai_daw_engine::model::Clip::normalize_start(target.start);
-    let length = {
-        let engine = state.engine.lock().unwrap();
-        natural_length_beats(
-            engine.project(),
-            start,
-            audio.frames() as f64 / audio.sample_rate,
-        )
-    };
-    Ok(Some(
-        run_agent_as(
-            app,
-            actor,
-            Command::AddAudioClip {
-                track: target.track,
-                start,
-                length,
-                source: AudioSource {
-                    path,
-                    offset_frames: 0,
-                    frames: Some(audio.frames() as u64),
-                    rate: 1.0,
-                    pitch_semitones: 0.0,
-                    ..Default::default()
-                },
-            },
-        )
-        .0,
-    ))
+    Ok(Some(run_all(app, &state, actor, commands).0))
 }
 
-/// 录音文件路径：应用数据目录下的 `recordings/rec-<epochms>.wav`。
-fn recording_path(app: &crate::tauri_api::AppHandle) -> Result<String, String> {
+/// Save a recording and describe the clip that plays it.
+fn recorded_clip(
+    app: &crate::tauri_api::AppHandle,
+    state: &AppState,
+    track: TrackId,
+    start: f64,
+    audio: DecodedAudio,
+) -> Result<Command, String> {
+    // 落盘到「应用数据目录 /recordings/rec-<epochms>-<track>.wav」。
+    let path = recording_path(app, track)?;
+    let audio = Arc::new(audio);
+    let rate = audio.sample_rate.round().max(1.0) as u32;
+    let mut buffer = AudioBuffer::silence(audio.channels, audio.frames());
+    buffer.data_mut().copy_from_slice(&audio.samples);
+    ai_daw_engine::wav::write_wav(&path, &buffer, rate).map_err(|e| e.to_string())?;
+    // 免去立刻重解码。
+    state.assets.insert(&path, Arc::clone(&audio));
+    let start = ai_daw_engine::model::Clip::normalize_start(start);
+    let seconds = audio.frames() as f64 / audio.sample_rate;
+    let length = natural_length_beats(state.engine.lock().unwrap().project(), start, seconds);
+    Ok(Command::AddAudioClip {
+        track,
+        start,
+        length,
+        source: AudioSource {
+            path,
+            offset_frames: 0,
+            frames: Some(audio.frames() as u64),
+            rate: 1.0,
+            pitch_semitones: 0.0,
+            ..Default::default()
+        },
+    })
+}
+
+/// 录音文件路径：应用数据目录下的 `recordings/rec-<epochms>-<track>.wav`。
+fn recording_path(app: &crate::tauri_api::AppHandle, track: TrackId) -> Result<String, String> {
     let dir = crate::paths::data_dir(app)?.join("recordings");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now()
@@ -4129,7 +4215,7 @@ fn recording_path(app: &crate::tauri_api::AppHandle) -> Result<String, String> {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     Ok(dir
-        .join(format!("rec-{stamp}.wav"))
+        .join(format!("rec-{stamp}-{}.wav", track.0))
         .to_string_lossy()
         .into_owned())
 }
@@ -5749,6 +5835,7 @@ mod tests {
         p.tracks = vec![Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "a".into(),
             instrument: None,

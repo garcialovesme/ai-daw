@@ -18,6 +18,7 @@ import { useI18n } from "@/i18n";
 import { useLayoutStore } from "@/stores/layout";
 import { useProjectStore } from "@/stores/project";
 import { useSelectionStore } from "@/stores/selection";
+import { keyboardTracks } from "@/utils/routing";
 import { useTransportStore } from "@/stores/transport";
 
 /** 音符来源：鼠标点虚拟键盘 / 硬件 MIDI / 电脑键盘模拟。 */
@@ -105,7 +106,7 @@ export const useMidiStore = defineStore("midi", () => {
   /** 正在发声的音高（响应式，供键盘高亮）。 */
   const heldNotes = ref<number[]>([]);
   /** 每个音第一次按下时用的轨道：松手仍送回那条轨道，避免中途换轨留下挂音。 */
-  const heldTrack = new Map<number, number>();
+  const heldTracks = new Map<number, number[]>();
 
   let unlisten: (() => void) | null = null;
   let started = false;
@@ -114,9 +115,13 @@ export const useMidiStore = defineStore("midi", () => {
     heldNotes.value = [...heldSources.keys()].sort((a, b) => a - b);
   }
 
-  /** 当前该试听的轨道：选中轨道，否则第一条。 */
-  function auditionTrack(): number | null {
-    return selection.track?.id ?? project.project?.tracks[0]?.id ?? null;
+  /** Tracks that sound: those that monitor the keyboard, otherwise the selected or first one. */
+  function auditionTracks(): number[] {
+    if (!project.project) return [];
+    const monitored = keyboardTracks(project.project).map((t) => t.id);
+    if (monitored.length > 0) return monitored;
+    const track = selection.track ?? project.project.tracks[0];
+    return track ? [track.id] : [];
   }
 
   /**
@@ -131,9 +136,9 @@ export const useMidiStore = defineStore("midi", () => {
     if (!sources) {
       sources = new Set();
       heldSources.set(tone, sources);
-      const track = auditionTrack();
-      if (track !== null) {
-        heldTrack.set(tone, track);
+      const tracks = auditionTracks();
+      heldTracks.set(tone, tracks);
+      for (const track of tracks) {
         void api.auditionNote(track, tone, Math.min(127, Math.max(1, Math.round(vel))), true);
       }
       transport.noteInput(tone, vel, true, channel);
@@ -150,9 +155,9 @@ export const useMidiStore = defineStore("midi", () => {
     sources.delete(source);
     if (sources.size > 0) return;
     heldSources.delete(tone);
-    const track = heldTrack.get(tone) ?? auditionTrack();
-    heldTrack.delete(tone);
-    if (track !== null) void api.auditionNote(track, tone, 0, false);
+    const tracks = heldTracks.get(tone) ?? auditionTracks();
+    heldTracks.delete(tone);
+    for (const track of tracks) void api.auditionNote(track, tone, 0, false);
     transport.noteInput(tone, 0, false);
     syncHeld();
   }

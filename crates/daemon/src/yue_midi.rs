@@ -235,6 +235,7 @@ mod tests {
             mixer: MixerChannel::default(),
             sends: Vec::new(),
             output: None,
+            routing: Default::default(),
             automation: Vec::new(),
             meta: None,
         }

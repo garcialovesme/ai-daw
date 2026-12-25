@@ -888,6 +888,7 @@ mod tests {
             mixer: Default::default(),
             sends: vec![],
             output: None,
+            routing: Default::default(),
             automation: vec![],
             meta: None,
         }

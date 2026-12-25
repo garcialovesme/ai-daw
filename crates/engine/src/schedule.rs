@@ -4,8 +4,8 @@ use ai_daw_plugin_api::{MidiEvent, ParamId};
 
 use crate::audio::{DecodedAudio, SampleProvider};
 use crate::model::{
-    note_tag_key, ArticulationSwitch, AudioSource, AutomationPoint, MixerChannel, MpeConfig, Note,
-    PitchExpression, PluginInstance, Project, TrackId, TrackMeta, WarpMode,
+    note_tag_key, ArticulationSwitch, AudioSource, AutomationPoint, MixerChannel, Monitor, MpeConfig,
+    Note, PitchExpression, PluginInstance, Project, TapPoint, TrackId, TrackKind, TrackMeta, WarpMode,
 };
 use crate::player::db_to_linear;
 use crate::stretch::Reading;
@@ -304,6 +304,7 @@ fn schedule_launch_clip(
         mixer: MixerChannel::default(),
         sends: vec![],
         output: None,
+        routing: Default::default(),
         automation: vec![],
         meta: meta.map(|m| {
             // Track-wide events belong to the arrangement's timeline.
@@ -351,6 +352,18 @@ pub struct ScheduledTrack {
     pub sends: Vec<ScheduledSend>,
     /// 子混音输出目标（轨道下标）；`None` = 直接送 Master 总输出。
     pub output: Option<usize>,
+    /// The audio output reaches only the sends.
+    pub sends_only: bool,
+    /// Whether the input is audio or MIDI.
+    pub kind: TrackKind,
+    /// Track chosen as input, with the place where it is tapped.
+    pub input: Option<(usize, TapPoint)>,
+    /// Track that gets the notes of this one; `true` = through its input.
+    pub midi_to: Option<(usize, bool)>,
+    pub monitor: Monitor,
+    pub armed: bool,
+    /// Where the arrangement clips lie, in frames.
+    pub clip_ranges: Vec<(u64, u64)>,
     /// 每个效果器的侧链来源（轨道下标）；与 `effects` **一一对应**，`None` = 不接。
     ///
     /// 单独一条并行数组而不是塞进 `PluginInstance`：`PluginInstance` 里存的是 `TrackId`，
@@ -860,14 +873,21 @@ impl ScheduledEvents {
             let output = track
                 .output
                 .and_then(|id| index_by_id.get(&id).copied())
-                .filter(|&dst| dst != self_index);
-            let mut out_edges: Vec<usize> = sends.iter().map(|s| s.target_index).collect();
-            if let Some(dst) = output {
-                if !out_edges.contains(&dst) {
-                    out_edges.push(dst);
+                .filter(|&dst| dst != self_index && !track.routing.sends_only);
+            let index_of = |id: TrackId| index_by_id.get(&id).copied().filter(|&i| i != self_index);
+            let midi_to = track.midi_output().and_then(|to| Some((index_of(to.track)?, to.track_in)));
+            let input = track.input_track().and_then(|(id, tap)| Some((index_of(id)?, tap)));
+            let targets = sends.iter().map(|s| s.target_index).chain(output);
+            for dst in targets.chain(midi_to.map(|(dst, _)| dst)) {
+                if !edges[self_index].contains(&dst) {
+                    edges[self_index].push(dst);
                 }
             }
-            edges[self_index] = out_edges;
+            if let Some((source, _)) = input {
+                if !edges[source].contains(&self_index) {
+                    edges[source].push(self_index);
+                }
+            }
             // 侧链：来源解析成下标；自己给自己、指向不存在的轨道一律当「不接」。
             // 同时给路由图补一条「源 → 目标」的边：源轨必须先算完，键缓冲里才有本块的信号。
             let effect_keys: Vec<Option<usize>> = track
@@ -912,6 +932,17 @@ impl ScheduledEvents {
                 lanes,
                 sends,
                 output,
+                sends_only: track.routing.sends_only,
+                kind: project.track_kind(track),
+                input,
+                midi_to,
+                monitor: project.track_monitor(track),
+                armed: track.routing.armed,
+                clip_ranges: track
+                    .clips
+                    .iter()
+                    .map(|c| (to_frame(c.start), to_frame(c.start + c.length)))
+                    .collect(),
                 effect_keys,
                 sidechain_only: sidechain_only_tracks.contains(&track.id),
             });
@@ -1005,6 +1036,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "Lead".into(),
             instrument: None,
@@ -1335,6 +1367,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "L".into(),
             instrument: None,
@@ -1394,6 +1427,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(2),
             name: "Bus".into(),
             instrument: None,

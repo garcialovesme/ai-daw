@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{
     AudioSource, AutomationPoint, ClipId, ClipPlacement, ClipRef, HarmonyBar, LaunchQuantize, Note, NoteEdit,
-    PanLaw, PitchRange, PluginInstance, Section, Send, Slot, TrackId,
+    PanLaw, PitchRange, PluginInstance, Section, Send, Slot, TrackId, TrackRouting,
 };
 
 /// 变更来源。
@@ -241,6 +241,12 @@ pub enum Event {
         track: TrackId,
         output: Option<TrackId>,
     },
+    /// The input, monitoring, arming or extra outputs of a track changed.
+    TrackRoutingChanged {
+        actor: Actor,
+        track: TrackId,
+        routing: TrackRouting,
+    },
     /// 轨道自动化被改写（整体替换某参数的曲线；`points` 为空 = 删除该车道）。
     AutomationChanged {
         actor: Actor,
@@ -421,6 +427,7 @@ impl Event {
             | Event::PanLawChanged { actor, .. }
             | Event::TrackSendsChanged { actor, .. }
             | Event::TrackOutputChanged { actor, .. }
+            | Event::TrackRoutingChanged { actor, .. }
             | Event::AutomationChanged { actor, .. }
             | Event::ParamChanged { actor, .. }
             | Event::EffectAdded { actor, .. }

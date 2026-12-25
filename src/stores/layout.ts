@@ -99,6 +99,8 @@ interface Persisted {
   /** 甯冨眬鐗堟湰锛氭柊澧為潰鏉挎椂鑷锛岀敤鏉ョ粰鏃у竷灞€鍋氫竴娆℃€ц縼绉汇€?*/
   version: number;
   showTrackHeaders: boolean;
+  /** The In/Out section of the tracks. */
+  showInOut: boolean;
   showInspector: boolean;
   trackWidth: number;
   inspectorWidth: number;
@@ -260,6 +262,7 @@ function clampLaneHeight(value: number): number {
 export const useLayoutStore = defineStore("layout", () => {
   const saved = load();
   const showTrackHeaders = ref(saved.showTrackHeaders ?? true);
+  const showInOut = ref(saved.showInOut ?? true);
   // The devices along the bottom cover what is needed most; the panel opens on demand.
   const showInspector = ref(saved.showInspector ?? false);
   const showBrowser = ref(saved.showBrowser ?? true);
@@ -360,6 +363,7 @@ export const useLayoutStore = defineStore("layout", () => {
   watch(
     [
       showTrackHeaders,
+      showInOut,
       showInspector,
       trackWidth,
       inspectorWidth,
@@ -389,6 +393,7 @@ export const useLayoutStore = defineStore("layout", () => {
         JSON.stringify({
           version: LAYOUT_VERSION,
           showTrackHeaders: showTrackHeaders.value,
+          showInOut: showInOut.value,
           showInspector: showInspector.value,
           trackWidth: trackWidth.value,
           inspectorWidth: inspectorWidth.value,
@@ -555,6 +560,7 @@ export const useLayoutStore = defineStore("layout", () => {
 
   return {
     showTrackHeaders,
+    showInOut,
     showInspector,
     trackWidth,
     inspectorWidth,

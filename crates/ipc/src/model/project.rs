@@ -343,6 +343,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "Lead".into(),
             instrument: None,
@@ -417,6 +418,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "Lead".into(),
             instrument: None,
@@ -443,6 +445,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(7),
             name: "Lead".into(),
             instrument: None,
@@ -500,6 +503,7 @@ mod tests {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(1),
             name: "Bus".into(),
             instrument: None,

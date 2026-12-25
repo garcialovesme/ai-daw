@@ -95,6 +95,7 @@ import type {
   PitchRange,
   Preset,
   Project,
+  RoutingUpdate,
   ProjectHistoryEntry,
   ProxyMode,
   ProxyProbe,
@@ -749,6 +750,12 @@ export function setSends(track: number, sends: Send[]): Promise<Project> {
   return invoke<Project>("set_sends", { track, sends });
 }
 
+/** Set the inputs and outputs of tracks, as one undo step. */
+export function setTrackRouting(updates: RoutingUpdate[]): Promise<Project> {
+  if (mockEnabled()) return Promise.resolve(mockApi.setTrackRouting(updates));
+  return invoke<Project>("set_track_routing", { updates });
+}
+
 /** 设置一条自动化车道（整体替换该参数的曲线；空 `points` = 删除）。 */
 export function setAutomation(
   track: number,
@@ -1289,9 +1296,9 @@ export function inputLevel(points: number): Promise<number[]> {
 }
 
 /** 开始录音（从 `start` 拍起，后端同时走带播放）。 */
-export function recordStart(track: number, start: number, device: string | null): Promise<void> {
+export function recordStart(tracks: number[], start: number, device: string | null): Promise<void> {
   if (mockEnabled()) return Promise.resolve(mockApi.recordStart());
-  return invoke<void>("record_start", { track, start, device });
+  return invoke<void>("record_start", { tracks, start, device });
 }
 
 /** 结束录音；返回带新片段的工程，没录到内容则为 `null`。 */

@@ -6,6 +6,7 @@ import Md3Slider from "@/components/common/Md3Slider.vue";
 import type { useChannelMix, MixStrip } from "@/composables/useChannelMix";
 import { useI18n } from "@/i18n";
 import { useMetersStore } from "@/stores/meters";
+import { useProjectStore } from "@/stores/project";
 
 const props = defineProps<{
   strip: MixStrip;
@@ -16,6 +17,11 @@ const props = defineProps<{
 const i18n = useI18n();
 const meters = useMetersStore();
 
+const project = useProjectStore();
+
+const armed = computed(
+  () => project.project?.tracks.find((t) => t.id === props.strip.id)?.routing?.armed === true,
+);
 const gain = computed(() => props.controls.shownGain(props.strip));
 const position = computed(() => `${props.controls.faderRatio(gain.value) * 100}%`);
 const level = computed(() =>
@@ -60,6 +66,16 @@ const level = computed(() =>
             @click="controls.toggleSolo(strip)"
           >
             S
+          </button>
+          <button
+            class="toggle arm"
+            :class="{ on: armed }"
+            :aria-pressed="armed"
+            :aria-label="i18n.t('tracks.armNamed', { name })"
+            :title="i18n.t(armed ? 'tracks.disarm' : 'tracks.arm')"
+            @click="project.toggleArmed(strip.id, $event.ctrlKey || $event.metaKey)"
+          >
+            ●
           </button>
         </template>
       </div>
@@ -138,6 +154,13 @@ const level = computed(() =>
 .toggle.solo.on {
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
+}
+.toggle.arm {
+  color: rgb(var(--md-error));
+}
+.toggle.arm.on {
+  background-color: rgb(var(--md-error));
+  color: rgb(var(--md-on-error));
 }
 .fader {
   position: relative;

@@ -267,10 +267,14 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
         plain(out)
     },
     "record_start" => |app, args| {
-        let track: u64 = take(&args, "track")?;
+        let tracks: Vec<u64> = take(&args, "tracks")?;
         let start: f64 = take(&args, "start")?;
-        let device: Option<String> = take(&args, "device")?;        let out = crate::commands::record_start(app.state::<Arc<AppState>>(), track, start, device);
+        let device: Option<String> = take(&args, "device")?;        let out = crate::commands::record_start(app.state::<Arc<AppState>>(), tracks, start, device);
         value(out)
+    },
+    "set_track_routing" => |app, args| {
+        let updates = take(&args, "updates")?;
+        plain(crate::commands::set_track_routing(app.clone(), app.state::<Arc<AppState>>(), updates))
     },
     "plugin_scan_status" => |app, _args| {
         let out = crate::commands::plugin_scan_status(app.state::<Arc<AppState>>());
@@ -1074,6 +1078,7 @@ pub const NAMES: &[&str] = &[
     "set_midi_input",
     "set_output_device",
     "set_params",
+    "set_track_routing",
     "singing_cancel",
     "singing_models",
     "singing_render",

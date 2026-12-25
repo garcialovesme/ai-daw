@@ -96,6 +96,7 @@ fn project(tempo: f64, slots: Vec<Slot>) -> Project {
         p.tracks.push(Track {
             meta: None,
             output: None,
+            routing: Default::default(),
             id: TrackId(id),
             name: format!("T{id}"),
             instrument: Some(PluginInstance::new("recorder")),

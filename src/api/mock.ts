@@ -94,6 +94,7 @@ import type {
   PitchRange,
   Preset,
   Project,
+  RoutingUpdate,
   ProjectHistoryEntry,
   PluginScanDir,
   Section,
@@ -3105,6 +3106,14 @@ export const mockApi = {
       if (t) {
         // 自发送无意义：与引擎一致地丢弃。
         t.sends = sends.filter((s) => s.target !== trackId).map((s) => ({ ...s }));
+      }
+    }),
+
+  setTrackRouting: (updates: RoutingUpdate[]): Project =>
+    commit(() => {
+      for (const { track: id, routing, output } of updates) {
+        const t = track(id);
+        if (t) Object.assign(t, { routing: { ...routing }, output });
       }
     }),
 

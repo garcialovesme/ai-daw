@@ -9,10 +9,11 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { CameraIcon, PlusIcon } from "@heroicons/vue/24/outline";
+import { ArrowsRightLeftIcon, CameraIcon, PlusIcon } from "@heroicons/vue/24/outline";
 import ContextMenu from "@/components/common/ContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenu";
 import Md3Select from "@/components/common/Md3Select.vue";
+import InOutSection from "@/components/workspace/InOutSection.vue";
 import SessionStrip from "@/components/workspace/session/SessionStrip.vue";
 import SlotCell from "@/components/workspace/session/SlotCell.vue";
 import { pickAudioToOpen } from "@/api/dialogs";
@@ -481,6 +482,16 @@ function onKey(e: KeyboardEvent): void {
         <CameraIcon />
         {{ i18n.t("session.capture") }}
       </button>
+      <button
+        class="tool"
+        :class="{ on: layout.showInOut }"
+        :aria-pressed="layout.showInOut"
+        :title="i18n.t('routing.toggle')"
+        @click="layout.showInOut = !layout.showInOut"
+      >
+        <ArrowsRightLeftIcon />
+        {{ i18n.t("routing.title") }}
+      </button>
     </div>
 
     <div ref="board" class="board" data-drop-track>
@@ -558,6 +569,7 @@ function onKey(e: KeyboardEvent): void {
               {{ i18n.t("session.stopped") }}
             </button>
           </div>
+          <InOutSection v-if="layout.showInOut" class="in-out" :track-id="track.id" />
           <SessionStrip :strip="stripOf(track)" :name="track.name" :controls="controls" />
         </footer>
       </section>
@@ -608,6 +620,7 @@ function onKey(e: KeyboardEvent): void {
               {{ i18n.t("session.stopAll") }}
             </button>
           </div>
+          <div v-if="layout.showInOut" class="in-out" />
           <SessionStrip :strip="masterStrip" :name="i18n.t('mix.master')" :controls="controls" />
         </footer>
       </section>
@@ -688,6 +701,14 @@ function onKey(e: KeyboardEvent): void {
   opacity: 0.4;
   cursor: default;
 }
+.tool.on {
+  background-color: rgb(var(--md-primary) / 0.22);
+}
+/* The same height in every column keeps the rows above in line. */
+.in-out {
+  height: 135px;
+  border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.4);
+}
 .tool svg {
   width: 14px;
   height: 14px;
@@ -701,7 +722,7 @@ function onKey(e: KeyboardEvent): void {
   align-items: stretch;
   gap: 2px;
   overflow: auto;
-  scroll-padding: 34px 150px 210px 0;
+  scroll-padding: 34px 150px 345px 0;
 }
 .column {
   flex: 0 0 122px;

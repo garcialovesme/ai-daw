@@ -905,6 +905,40 @@ pub(crate) struct SetTrackOutputArgs {
     output: Option<u64>,
 }
 
+/// `set_track_routing` 的参数。省略的字段保持原样。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(crate) struct SetTrackRoutingArgs {
+    /// 轨道 id。
+    track: u64,
+    /// 轨道类型：`audio` / `midi`（有乐器的轨道恒为 midi）。
+    #[serde(default)]
+    kind: Option<String>,
+    /// 输入来源：`external`（声卡 / MIDI 键盘）、`none`、`resampling`（主输出，仅录音）、`track`。
+    #[serde(default)]
+    input: Option<String>,
+    /// `input = "track"` 时的来源轨道 id。
+    #[serde(default)]
+    input_track: Option<u64>,
+    /// 取信号的位置：`pre_fx` / `post_fx`（默认）/ `post_mixer`。
+    #[serde(default)]
+    tap: Option<String>,
+    /// 监听：`in`（一直听输入，自己的片段静音）/ `auto`（录音预备且没有片段在放时）/ `off`。
+    #[serde(default)]
+    monitor: Option<String>,
+    /// 录音预备。
+    #[serde(default)]
+    armed: Option<bool>,
+    /// 把音符送给哪条轨道的乐器（仅对没有乐器的轨道有效）；0 = 不送。
+    #[serde(default)]
+    midi_to: Option<u64>,
+    /// `true` = 送进目标轨道的输入（受其监听开关控制，可录音），而不是直接送给乐器。
+    #[serde(default)]
+    midi_to_input: Option<bool>,
+    /// `true` = 音频只走发送，不进主输出。
+    #[serde(default)]
+    sends_only: Option<bool>,
+}
+
 /// `set_pan_law` 的参数。
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(crate) struct SetPanLawArgs {
@@ -2637,7 +2671,9 @@ pub(crate) mod tools {
         for track in &mut project.tracks {
             // 局部渲染的语义是「只要这些轨道」：先把 solo 清掉，再静音其余轨道。
             track.mixer.solo = false;
-            if !tracks.contains(&track.id.0) {
+            // A track that only plays the instrument of one of them belongs to it.
+            let plays_one = track.midi_output().is_some_and(|to| tracks.contains(&to.track.0));
+            if !tracks.contains(&track.id.0) && !plays_one {
                 track.mixer.mute = true;
             }
         }
@@ -2762,6 +2798,7 @@ pub(crate) mod tools {
                         }))
                         .collect::<Vec<_>>(),
                     "output": t.output.map(|id| id.0),
+                    "routing": t.routing,
                     "mixer": {
                         "gain_db": t.mixer.gain_db,
                         "pan": t.mixer.pan,
@@ -6509,7 +6546,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                 return Err("轨道不能将输出路由到自己".into());
             }
             let _ = track_or_err(&project, dst.0)?;
-            if ai_daw_engine::bus::would_create_route_cycle(&project, tid, dst) {
+            if project.routes_loop(tid, dst) {
                 return Err(format!("将轨道 {} 输出路由到轨道 {} 会形成总线环路", args.track, dst.0));
             }
         }
@@ -6525,6 +6562,77 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             Some(dst) => Ok(format!("轨道 {} 的输出已路由到总线轨道 {}", args.track, dst)),
             None => Ok(format!("轨道 {} 的输出已恢复直通 Master", args.track)),
         }
+    }
+
+    /// One of the fixed words of an enum of the project model.
+    fn parse_word<T: serde::de::DeserializeOwned>(
+        name: &str,
+        word: Option<String>,
+    ) -> Result<Option<T>, String> {
+        word.map(|word| {
+            serde_json::from_value(serde_json::Value::String(word.trim().to_ascii_lowercase()))
+                .map_err(|error| format!("{name} 不合法：{error}"))
+        })
+        .transpose()
+    }
+
+    pub(crate) fn set_track_routing(
+        app: &AppHandle,
+        actor: &Actor,
+        args: SetTrackRoutingArgs,
+    ) -> Result<String, String> {
+        use ai_daw_engine::model::{MidiOutput, TrackInput};
+        let project = snapshot(app);
+        let track = track_or_err(&project, args.track)?;
+        let mut routing = track.routing;
+        routing.kind = parse_word("kind", args.kind)?.or(routing.kind);
+        routing.monitor = parse_word("monitor", args.monitor)?.or(routing.monitor);
+        let tap = parse_word("tap", args.tap)?;
+        routing.armed = args.armed.unwrap_or(routing.armed);
+        routing.sends_only = args.sends_only.unwrap_or(routing.sends_only);
+        match args.input.as_deref() {
+            Some("external") => routing.input = TrackInput::External,
+            Some("none") => routing.input = TrackInput::None,
+            Some("resampling") => routing.input = TrackInput::Resampling,
+            Some("track") | None => {
+                if let Some(source) = args.input_track {
+                    let source = track_or_err(&project, source)?.id;
+                    let tap = tap.unwrap_or_default();
+                    routing.input = TrackInput::Track { track: source, tap };
+                } else if args.input.is_some() {
+                    return Err("input = track 时必须给出 input_track".into());
+                } else if let (Some(new), TrackInput::Track { tap, .. }) =
+                    (tap, &mut routing.input)
+                {
+                    *tap = new;
+                }
+            }
+            Some(other) => {
+                return Err(format!(
+                    "未知输入「{other}」，只支持 external / none / resampling / track"
+                ))
+            }
+        }
+        match args.midi_to {
+            Some(0) => routing.midi_to = None,
+            Some(target) => {
+                let track = track_or_err(&project, target)?.id;
+                routing.midi_to = Some(MidiOutput { track, track_in: false });
+            }
+            None => {}
+        }
+        if let (Some(to), Some(track_in)) = (routing.midi_to.as_mut(), args.midi_to_input) {
+            to.track_in = track_in;
+        }
+        if routing == track.routing {
+            return Ok("路由没有变化".into());
+        }
+        let command = Command::SetTrackRouting { track: TrackId(args.track), routing };
+        let (_, events) = commands::run_agent_as(app, actor.clone(), command);
+        if events.is_empty() {
+            return Err("这样连接会形成环路，未改动".into());
+        }
+        Ok(format!("轨道 {} 的路由已更新", args.track))
     }
 
     pub(crate) fn set_automation(
@@ -7127,7 +7235,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                 if !active.contains(&t.id) {
                     continue;
                 }
-                if let Some(out_id) = t.output {
+                for out_id in t.output.into_iter().chain(t.midi_output().map(|to| to.track)) {
                     if active.insert(out_id) {
                         changed = true;
                     }
@@ -7169,6 +7277,26 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                         sidechain_triggers.insert(sc.track);
                     }
                 }
+            }
+        }
+        // A track that plays or taps another one needs its source, though not in the mix.
+        loop {
+            let mut changed = false;
+            for t in &project.tracks {
+                let needed =
+                    |id: TrackId| active.contains(&id) || sidechain_triggers.contains(&id);
+                let source = t.input_track().map(|(source, _)| source);
+                let plays_needed = t.midi_output().is_some_and(|to| needed(to.track));
+                let missing = source
+                    .filter(|id| needed(t.id) && !needed(*id))
+                    .or((plays_needed && !needed(t.id)).then_some(t.id));
+                if let Some(id) = missing {
+                    sidechain_triggers.insert(id);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
             }
         }
         // 若侧链触发源本身是子混音总线，拉入其上游馈入轨（也仅作侧链触发，不混入分轨）。
@@ -7699,7 +7827,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
         if !exists {
             return Err(format!("轨道 {} 不存在", args.track));
         }
-        commands::record_start_impl(&state, args.track, args.start, args.device)?;
+        commands::record_start_impl(&state, &[args.track], args.start, args.device)?;
         Ok(format!(
             "已开始录音：轨道 {}，从第 {} 拍起。录完后调用 record_stop 落成音频片段。",
             args.track, args.start
@@ -8510,6 +8638,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             tool_def!("set_pan_law", "设置混音台声像律（linear / equal_power_3db / equal_power_45db / equal_power_0db）。", SetPanLawArgs),
             tool_def!("set_sends", "设置轨道发送列表（整体替换；空数组 = 清空）。支持 `mode: post|pre` 与 `mute`。", SetSendsArgs),
             tool_def!("set_track_output", "设置轨道子混音输出总线（编组/Bus 路由）；省略 `output` 恢复直通 Master 总输出，自动拦截环路。", SetTrackOutputArgs),
+            tool_def!("set_track_routing", "设置轨道的输入 / 输出路由：从别的轨道取音频或 MIDI（`input=\"track\"` + `input_track` + `tap`）、把音符送给别的轨道的乐器（`midi_to`）、监听与录音预备、重采样、仅送发送。省略的字段保持不变，自动拦截环路。", SetTrackRoutingArgs),
             tool_def!("set_automation", "设置一条自动化车道（参数 `gain_db` / `pan` / `cc:<0..=127>` 或 `cc:<0..=15>:<0..=127>` / `at:<0..=15>`，或 `inst:<参数id>` / `fx<i>:<参数id>`；整体替换该曲线，空 points = 删除）。", SetAutomationArgs),
             tool_def!("aidaw_help", "取回某个能力域的用法文档（渐进式披露）：留空给索引，按域取细则。", HelpArgs),
             tool_def!("aidaw_call", "网关：用「操作名 + JSON 参数」调用任意工具，例如 op=\"add_notes\"、args={...}。适合只接两条工具（本工具 + aidaw_help）的客户端；效果与直接调用那个工具完全一致。不能调用 aidaw_call 自己。", CallArgs),
@@ -8709,6 +8838,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             "set_pan_law" => set_pan_law(app, actor, parse_args(args)?),
             "set_sends" => set_sends(app, actor, parse_args(args)?),
             "set_track_output" => set_track_output(app, actor, parse_args(args)?),
+            "set_track_routing" => set_track_routing(app, actor, parse_args(args)?),
             "set_automation" => set_automation(app, actor, parse_args(args)?),
             "aidaw_help" => aidaw_help(parse_args(args)?),
             "aidaw_call" => aidaw_call(app, actor, parse_args(args)?),
@@ -9865,6 +9995,16 @@ impl DawMcpServer {
         Parameters(args): Parameters<SetTrackOutputArgs>,
     ) -> Result<String, ErrorData> {
         tools::set_track_output(&self.app, &self.actor(), args).map_err(fail)
+    }
+
+    #[tool(
+        description = "设置轨道的输入 / 输出路由：从别的轨道取音频或 MIDI（`input=\"track\"` + `input_track` + `tap`）、把音符送给别的轨道的乐器（`midi_to`）、监听与录音预备、重采样、仅送发送。省略的字段保持不变，自动拦截环路。"
+    )]
+    fn set_track_routing(
+        &self,
+        Parameters(args): Parameters<SetTrackRoutingArgs>,
+    ) -> Result<String, ErrorData> {
+        tools::set_track_routing(&self.app, &self.actor(), args).map_err(fail)
     }
 
     #[tool(
@@ -11307,6 +11447,7 @@ mod tests {
             "set_pan_law",
             "set_sends",
             "set_track_output",
+            "set_track_routing",
             "set_automation",
             "aidaw_help",
             "aidaw_call",
@@ -11821,6 +11962,7 @@ mod tests {
             mixer: ai_daw_engine::model::MixerChannel::default(),
             sends: vec![],
             output: None,
+            routing: Default::default(),
             automation: vec![],
             meta: None,
         }

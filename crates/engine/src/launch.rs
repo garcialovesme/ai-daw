@@ -9,7 +9,7 @@ use ai_daw_plugin_api::{MidiEvent, TimedMidiEvent};
 
 use crate::model::{ClipId, LaunchQuantize};
 use crate::player::{
-    audio_cursor, drain_release, make_stretcher, mix_audio_clip, note_spans, release_held,
+    drain_release, mix_audio_clip, note_spans, release_held,
     same_material, sounding_at, track_held, AudioPlayback, NoteBits, NoteSpan,
 };
 use crate::schedule::{ScheduledLaunchClip, ScheduledMidi, TICKS_PER_BEAT};
@@ -89,23 +89,8 @@ impl LaunchClip {
             events,
             spans,
             span_max_end,
-            audio: clip.audio.as_ref().map(|audio| AudioPlayback {
-                stretch: make_stretcher(audio),
-                cursor: audio.offset_frames as f64,
-                adopt_from: None,
-                clip: audio.clone(),
-            }),
+            audio: clip.audio.as_ref().map(AudioPlayback::new),
             audio_frames: 0,
-        }
-    }
-
-    fn seek_audio(&mut self, frames: u64) {
-        self.audio_frames = frames;
-        if let Some(audio) = self.audio.as_mut() {
-            audio.cursor = audio_cursor(&audio.clip, frames);
-            if let Some(stretch) = audio.stretch.as_mut() {
-                stretch.seek(frames);
-            }
         }
     }
 }
@@ -359,7 +344,7 @@ impl LaunchVoice {
         for segment in self.segments.drain(..) {
             let clip = &mut self.clips[segment.index];
             if segment.restart {
-                clip.seek_audio(0);
+                clip.audio_frames = 0;
             }
             let length = segment.to - segment.from;
             let position = clip.audio_frames + length as u64;
@@ -375,7 +360,7 @@ impl LaunchVoice {
                     );
                     clip.audio_frames = position;
                 }
-                _ => clip.seek_audio(position),
+                _ => clip.audio_frames = position,
             }
         }
     }
@@ -421,7 +406,6 @@ impl LaunchVoice {
         let cursor = if same_pass && clip.events == source.events { before.cursor } else { cursor };
         let kept = match (clip.audio.as_mut(), source.audio.as_mut()) {
             (Some(a), Some(b)) if same_pass && same_material(&a.clip, &b.clip) => {
-                a.cursor = b.cursor;
                 std::mem::swap(&mut a.stretch, &mut b.stretch);
                 clip.audio_frames = source.audio_frames;
                 true
@@ -429,7 +413,7 @@ impl LaunchVoice {
             _ => false,
         };
         if !kept && !before.fresh {
-            clip.seek_audio((frame as i64 - clock.frame(anchor)).max(0) as u64);
+            clip.audio_frames = (frame as i64 - clock.frame(anchor)).max(0) as u64;
         }
         self.playing = Some(Playing { index, anchor, cursor, fresh: before.fresh });
     }

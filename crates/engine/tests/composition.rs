@@ -518,7 +518,7 @@ fn merging_an_audio_clip_is_refused_instead_of_half_applied() {
                 frames: Some(1000),
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             },
         },
         agent(),
@@ -585,6 +585,7 @@ fn midi_relative_coordinates_survive_move_resize_and_split() {
             track,
             clip,
             beat: 9.5,
+            at_frame: None,
         },
         agent(),
     );
@@ -901,6 +902,7 @@ fn note_tags_follow_a_split_clip() {
             track,
             clip,
             beat: 4.0,
+            at_frame: None,
         },
         agent(),
     );

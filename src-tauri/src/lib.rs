@@ -610,6 +610,8 @@ pub fn run() {
             ai_daw_daemon::commands::set_clip_rate,
             ai_daw_daemon::commands::trim_clip,
             ai_daw_daemon::commands::split_clip,
+            ai_daw_daemon::commands::slice_clip,
+            ai_daw_daemon::commands::analyze_sample,
             ai_daw_daemon::commands::add_note,
             ai_daw_daemon::commands::set_note,
             ai_daw_daemon::commands::set_notes,

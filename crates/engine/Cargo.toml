@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 hound = "3"
 rtrb = "0.4"
+rustfft = "6"
 cpal = { version = "0.18", optional = true }
 # MP3 导出（见 `src/mp3.rs`）。`mp3lame-encoder` 封装的是**原封不动**的 LAME 3.100 —— 全仓库
 # 唯一一处 LGPL 依赖，许可证例外写在仓库根的 `deny.toml`，声明写在 `NOTICE`。

@@ -407,107 +407,43 @@ impl Plugin for Bypass {
     }
 }
 
-/// 一条音频片段的运行期状态。
+/// An audio clip and its reader.
+///
+/// Neither keeps track of the playhead: [`mix_audio_clip`] is told where it is each time, so a
+/// clip cannot end up out of place after a jump, a mute or a rebuild.
 pub(crate) struct AudioPlayback {
     pub(crate) clip: ScheduledAudioClip,
-    /// 素材内的当前帧位置（`stretch` 为 `None` 时用；用 `f64` 累加避免整数漂移）。
-    pub(crate) cursor: f64,
-    /// 变速 / 升降调读指针（`rate == 1 && pitch == 0` 时为 `None`，走原速直读）。
+    /// `None` if the material sounds as recorded.
     pub(crate) stretch: Option<Box<Stretcher>>,
-    /// Scratch used by [`Player::adopt`]: which of the old player's readers to continue.
-    pub(crate) adopt_from: Option<usize>,
+}
+
+impl AudioPlayback {
+    /// Not realtime safe.
+    pub(crate) fn new(clip: &ScheduledAudioClip) -> Self {
+        let stretch = (!clip.reading.is_plain()).then(|| {
+            Box::new(Stretcher::new(clip.audio.clone(), &clip.reading, clip.transients.clone()))
+        });
+        AudioPlayback { clip: clip.clone(), stretch }
+    }
+
+    /// Volume at frame `at` of the clip, fades included.
+    #[inline]
+    fn gain_at(&self, at: u64) -> f32 {
+        let clip = &self.clip;
+        let mut gain = clip.gain;
+        if at < clip.fade_in {
+            gain *= (at as f32 + 0.5) / clip.fade_in as f32;
+        }
+        let left = (clip.end_frame - clip.start_frame).saturating_sub(at);
+        if left <= clip.fade_out {
+            gain *= (left as f32 - 0.5).max(0.0) / clip.fade_out as f32;
+        }
+        gain
+    }
 }
 
 /// 节拍器咔哒声的时长（秒）。
 const CLICK_SECONDS: f64 = 0.02;
-
-/// 片段在 `position` 帧时，素材内的播放位置（源帧）。
-///
-/// **与工程 BPM 解耦**：每过一个输出帧前进 `rate × source_ratio` 个源帧（`rate` 是片段自己的
-/// 参数，`source_ratio` 是素材率/工程率）——改工程速度**不会**改变这个比值，因此音频不变速变调。
-pub(crate) fn audio_cursor(clip: &ScheduledAudioClip, position: u64) -> f64 {
-    let offset = clip.offset_frames as f64;
-    let end = (clip.offset_frames + clip.source_window_frames) as f64;
-    if position <= clip.start_frame {
-        return offset;
-    }
-    if position >= clip.end_frame {
-        return end;
-    }
-    let step = clip.rate * clip.source_ratio;
-    (offset + (position - clip.start_frame) as f64 * step).clamp(offset, end)
-}
-
-/// 把音频片段的读指针**按时间轴**推进到 `position`（不改输出）。
-///
-/// 静音 / 被别轨独奏压掉时，`process_block` 会整轨跳过；但**时间轴不该被跳过**：读指针若
-/// 不跟着走，解除静音后片段会从「按下静音那一刻」接着放，与同一时间轴上正在播放的其它
-/// 片段错位（听上去就是这轨整体晚了一截）。MIDI 那边早就用「游标照常推进」处理同一件事
-/// （见 `process_block` 里事件游标的注释）。
-///
-/// 实时安全：只做算术与 `Stretcher::seek`（复用既有缓冲，不分配）。
-fn advance_audio_clip(playback: &mut AudioPlayback, position: u64) {
-    let clip = &playback.clip;
-    if position <= clip.start_frame {
-        return;
-    }
-    if let Some(st) = playback.stretch.as_mut() {
-        // WSOLA 的读指针按「片段内输出帧」定位；越过方框末端后定位到末端即可
-        // （`next_frame` 随后会报告素材放完）。
-        st.seek(position.min(clip.end_frame) - clip.start_frame);
-    } else {
-        playback.cursor = audio_cursor(clip, position);
-    }
-}
-
-/// Set a clip's read position for a jump of the playhead to `frame`.
-fn place_audio(playback: &mut AudioPlayback, frame: u64) {
-    playback.cursor = audio_cursor(&playback.clip, frame);
-    if let Some(stretch) = playback.stretch.as_mut() {
-        stretch.seek(frame.saturating_sub(playback.clip.start_frame));
-    }
-}
-
-/// `rate`/`pitch` 都缺省时返回 `None`（走直读，零开销）；否则建一个 WSOLA 读指针。
-pub(crate) fn make_stretcher(clip: &ScheduledAudioClip) -> Option<Box<Stretcher>> {
-    let unity = (clip.rate - 1.0).abs() < 1e-9 && clip.pitch_semitones.abs() < 1e-9;
-    if unity {
-        return None;
-    }
-    Some(Box::new(Stretcher::new(
-        clip.audio.clone(),
-        clip.offset_frames,
-        clip.source_window_frames,
-        clip.rate,
-        clip.pitch_semitones,
-        clip.source_ratio,
-    )))
-}
-
-/// 线性插值取一帧（交错 f32；`channels` 为 1 或 2）。
-///
-/// 实时安全：纯乘加，不分配。越界读按 0 处理——素材末尾自然衰减，而不是爆音。
-#[inline]
-fn lerp_frame(samples: &[f32], channels: usize, pos: f64) -> (f32, f32) {
-    let base = pos.floor();
-    let t = (pos - base) as f32;
-    let i0 = base as usize;
-    let read = |i: usize| -> (f32, f32) {
-        let at = i * channels;
-        if channels <= 1 {
-            let v = samples.get(at).copied().unwrap_or(0.0);
-            (v, v)
-        } else {
-            (
-                samples.get(at).copied().unwrap_or(0.0),
-                samples.get(at + 1).copied().unwrap_or(0.0),
-            )
-        }
-    };
-    let (l0, r0) = read(i0);
-    let (l1, r1) = read(i0 + 1);
-    (l0 + (l1 - l0) * t, r0 + (r1 - r0) * t)
-}
 
 /// A metronome click that is sounding; it usually lasts longer than one block.
 #[derive(Clone, Copy)]
@@ -534,10 +470,10 @@ fn add_click(out: &mut [f32], mut click: Click, len: usize, sr: f64) -> Option<C
     Some(click)
 }
 
-/// 把一条音频片段按帧**相加**进 `left/right`。
+/// Add `frames` frames of a clip to `left` and `right`, from output frame `block_start` on.
 ///
-/// 调用点在「乐器之后、效果链之前」：于是音频片段与 MIDI 一样经过轨道效果链、轨道
-/// 增益/声像与 master 增益。实时安全：只做乘加与游标推进，不分配。
+/// This happens after the instrument and before the effects, so recordings go through the
+/// track's effects and fader like notes do. Realtime safe.
 pub(crate) fn mix_audio_clip(
     playback: &mut AudioPlayback,
     block_start: u64,
@@ -545,49 +481,37 @@ pub(crate) fn mix_audio_clip(
     left: &mut [f32],
     right: &mut [f32],
 ) {
-    let start_frame = playback.clip.start_frame;
-    let end_frame = playback.clip.end_frame;
-    // 变速 / 升降调：交给 WSOLA 读指针。
-    if let Some(st) = playback.stretch.as_mut() {
-        for i in 0..frames {
-            let frame = block_start + i as u64;
-            if frame < start_frame {
-                continue;
-            }
-            if frame >= end_frame {
-                break;
-            }
-            match st.next_frame() {
-                Some((l, r)) => {
-                    left[i] += l;
-                    right[i] += r;
-                }
-                None => break, // 素材放完
-            }
-        }
+    let clip = &playback.clip;
+    let from = block_start.max(clip.start_frame);
+    let to = (block_start + frames as u64).min(clip.end_frame);
+    if from >= to {
         return;
     }
-    // 直读（`rate == 1 && pitch == 0`）。步进仍要带上 `source_ratio`：素材采样率与工程采样率
-    // 不同时，这一步就是**采样率换算**（靠 `lerp_frame` 插值），时长与音高都不变。
-    let end = (playback.clip.offset_frames + playback.clip.source_window_frames) as f64;
-    let step = playback.clip.rate * playback.clip.source_ratio;
-    let channels = playback.clip.audio.channels;
-    let samples: &[f32] = &playback.clip.audio.samples;
-    let mut cursor = playback.cursor;
-    for i in 0..frames {
-        let frame = block_start + i as u64;
-        if frame < start_frame {
-            continue;
-        }
-        if frame >= end_frame || cursor >= end {
-            break; // 方框到头，或素材放完（v1 不循环）
-        }
-        let (l, r) = lerp_frame(samples, channels, cursor);
-        left[i] += l;
-        right[i] += r;
-        cursor += step;
+    let skipped = (from - block_start) as usize;
+    let first = from - clip.start_frame;
+    let count = (to - from) as usize;
+    let mut stretch = playback.stretch.take();
+    if let Some(stretch) = stretch.as_mut().filter(|stretch| stretch.position() != first) {
+        stretch.seek(first);
     }
-    playback.cursor = cursor;
+    let outputs = left[skipped..].iter_mut().zip(&mut right[skipped..]);
+    for (at, (left, right)) in (first..).zip(outputs.take(count)) {
+        let frame = match stretch.as_mut() {
+            Some(stretch) => stretch.next_frame(),
+            None => {
+                let reading = &playback.clip.reading;
+                let position = reading.curve.at(at as f64);
+                (position < reading.end)
+                    .then(|| crate::stretch::frame_between(&playback.clip.audio, position))
+                    .map(|[l, r]| (l, r))
+            }
+        };
+        let Some((l, r)) = frame else { break };
+        let gain = playback.gain_at(at);
+        *left += l * gain;
+        *right += r * gain;
+    }
+    playback.stretch = stretch;
 }
 
 fn push_rpn_sequence(
@@ -868,14 +792,9 @@ fn same_audio(a: &ScheduledAudioClip, b: &ScheduledAudioClip) -> bool {
     a.start_frame == b.start_frame && same_material(a, b)
 }
 
-/// Same samples read the same way, wherever the clip sits.
+/// Same samples read the same way, wherever the clip sits and however loud it is.
 pub(crate) fn same_material(a: &ScheduledAudioClip, b: &ScheduledAudioClip) -> bool {
-    Arc::ptr_eq(&a.audio, &b.audio)
-        && a.offset_frames == b.offset_frames
-        && a.source_window_frames == b.source_window_frames
-        && a.rate == b.rate
-        && a.source_ratio == b.source_ratio
-        && a.pitch_semitones == b.pitch_semitones
+    Arc::ptr_eq(&a.audio, &b.audio) && a.reading == b.reading
 }
 
 /// Collect the notes that started before `frame` and are still sounding (see `fill_chase`).
@@ -1244,17 +1163,8 @@ impl Player {
                     _ => effect_key_buf.push(None),
                 }
             }
-            // 音频片段：素材已在调度前加载好，这里只克隆 `Arc` 并定出初始游标。
-            let audio: Vec<AudioPlayback> = st
-                .audio_clips
-                .iter()
-                .map(|clip| AudioPlayback {
-                    stretch: make_stretcher(clip),
-                    cursor: audio_cursor(clip, 0),
-                    adopt_from: None,
-                    clip: clip.clone(),
-                })
-                .collect();
+            // 音频片段：素材已在调度前加载好，这里只克隆 `Arc`。
+            let audio: Vec<AudioPlayback> = st.audio_clips.iter().map(AudioPlayback::new).collect();
             // 自动化车道：克隆 + 预留几格，实时 `SetAutomation` 会 push 新车道，不能因此扩容
             // （音频线程不分配）。
             let mut lanes = st.lanes.clone();
@@ -1620,10 +1530,6 @@ impl Player {
                 d.reset();
             }
             track.chase.clear();
-            // 音频片段的游标同样要跟着播放头重算，否则定位后片段会错位。
-            for playback in track.audio.iter_mut() {
-                place_audio(playback, frame);
-            }
         }
         for d in self.key_pdc.iter_mut() {
             d.reset();
@@ -1649,9 +1555,6 @@ impl Player {
             if !track.launch.engaged() {
                 release_held(&mut track.held, &mut track.release);
                 track.pitch_dirty |= track.has_pitch;
-            }
-            for playback in track.audio.iter_mut() {
-                place_audio(playback, frame);
             }
         }
         self.fill_chase();
@@ -1764,26 +1667,12 @@ impl Player {
             };
             let previous = slot.map(|i| &mut old.tracks[i]);
 
-            // Audio read positions. A time-stretched clip carries overlap state, so an unchanged
-            // clip keeps its reader rather than restarting it at the same place.
-            for playback in voice.audio.iter_mut() {
-                let kept = previous.as_ref().and_then(|p| {
-                    p.audio.iter().position(|q| same_audio(&q.clip, &playback.clip))
-                });
-                match kept {
-                    // The reader itself moves below, once `previous` can be borrowed mutably.
-                    Some(i) => playback.adopt_from = Some(i),
-                    None => {
-                        place_audio(playback, frame);
-                    }
-                }
-            }
             let Some(previous) = previous else { continue };
-            for playback in voice.audio.iter_mut() {
-                if let Some(i) = playback.adopt_from.take() {
-                    let source = &mut previous.audio[i];
-                    playback.cursor = source.cursor;
-                    std::mem::swap(&mut playback.stretch, &mut source.stretch);
+            // A time-stretched clip carries overlap state, so an unchanged one keeps its reader.
+            for playback in voice.audio.iter_mut().filter(|playback| playback.stretch.is_some()) {
+                let same = |old: &&mut AudioPlayback| same_audio(&old.clip, &playback.clip);
+                if let Some(old) = previous.audio.iter_mut().find(same) {
+                    std::mem::swap(&mut playback.stretch, &mut old.stretch);
                 }
             }
 
@@ -2182,9 +2071,6 @@ impl Player {
                     }
                     release_held(&mut voice.held, &mut voice.release);
                     voice.pitch_dirty |= voice.has_pitch;
-                    for playback in voice.audio.iter_mut() {
-                        place_audio(playback, position);
-                    }
                     fill_chase_for(voice, position);
                 }
             }
@@ -2721,15 +2607,7 @@ impl Player {
             if !track.audible {
                 // 不可听：丢弃累积到的总线输入（被静音的总线不该把上游信号透出去）。
                 bus_in[idx][..stereo].fill(0.0);
-                // 音频片段的读指针必须继续跟着时间轴走：静音 / 独奏只该让这一轨**不出声**，
-                // 不该把它从时间轴上摘下来。否则解除静音时片段从冻结处接着放，与正在播放的
-                // 其它片段错位（回归：`muting_or_soloing_mid_playback_keeps_audio_clips_on_the_timeline`）。
                 if playing {
-                    if arrangement_frames > 0 {
-                        for playback in track.audio.iter_mut() {
-                            advance_audio_clip(playback, block_end);
-                        }
-                    }
                     track.launch.mix(None);
                 }
                 continue;

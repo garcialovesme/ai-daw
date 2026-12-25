@@ -345,8 +345,86 @@ pub struct AudioSource {
     pub pitch_semitones: f64,
     /// Tempo of the material in BPM. When set, the clip is stretched to follow the project tempo
     /// (without changing pitch); otherwise it plays at its own speed.
+    ///
+    /// Together with `markers` it ties frames of the material to beats: without markers, frame 0 is
+    /// beat 0 and this is the tempo throughout; with markers, it is the tempo after the last one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warp_bpm: Option<f64>,
+    /// Points of the material pinned to a beat, in order. Only used while `warp_bpm` is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<WarpMarker>,
+    /// How the material is stretched.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub warp_mode: WarpMode,
+    /// Volume of the clip, in dB.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gain_db: f64,
+    /// Play the material backwards. Frames, markers included, are then counted from its end.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reverse: bool,
+    /// Start over when the material ends, up to the end of the clip. (A Session View clip repeats
+    /// as a whole instead, see `SlotContent::looped`.)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub repeat: bool,
+    /// Frame from which repetitions play, if not from `offset_frames`. All of them end where the
+    /// first one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_frame: Option<u64>,
+    /// Fades at the ends of the clip, in seconds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out: f64,
+}
+
+/// A frame of the material pinned to a beat. Beats are counted on the material's own axis; only
+/// their differences matter, a clip begins wherever `offset_frames` falls on it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WarpMarker {
+    pub frame: u64,
+    pub beat: f64,
+}
+
+/// Stretching methods, each suited to other material.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarpMode {
+    /// Percussion: hits keep their sound, only the gaps between them change.
+    Beats,
+    /// Single voices and bass lines.
+    #[default]
+    Tones,
+    /// Pads and noise, from overlapping grains.
+    Texture,
+    /// Like a turntable: speed and pitch change together, `pitch_semitones` has no effect.
+    RePitch,
+    /// Whole mixes, by reworking the spectrum. Costs the most CPU.
+    Complex,
+}
+
+impl Default for AudioSource {
+    fn default() -> Self {
+        AudioSource {
+            path: String::new(),
+            offset_frames: 0,
+            frames: None,
+            rate: 1.0,
+            pitch_semitones: 0.0,
+            warp_bpm: None,
+            markers: Vec::new(),
+            warp_mode: WarpMode::default(),
+            gain_db: 0.0,
+            reverse: false,
+            repeat: false,
+            loop_frame: None,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        }
+    }
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 /// `rate` 的缺省值（原速）。
@@ -372,13 +450,11 @@ impl AudioSource {
     /// 升降调上限（半音，正负对称）。
     pub const MAX_PITCH_SEMITONES: f64 = 24.0;
 
-    /// Playback speed at project tempo `bpm`, following it if the clip is warped.
-    pub fn rate_at(&self, bpm: f64) -> f64 {
-        match self.warp_bpm {
-            Some(own) if own.is_finite() && own > 0.0 => Self::normalize_rate(self.rate * bpm / own),
-            _ => Self::normalize_rate(self.rate),
-        }
-    }
+    /// Most markers a clip can have.
+    pub const MAX_MARKERS: usize = 1024;
+    pub const GAIN_DB: std::ops::RangeInclusive<f64> = -60.0..=24.0;
+    /// Longest fade, in seconds.
+    pub const MAX_FADE: f64 = 60.0;
 
     /// Limit an entered tempo to a plausible range.
     pub fn normalize_warp(bpm: Option<f64>) -> Option<f64> {
@@ -394,6 +470,22 @@ impl AudioSource {
         }
     }
 
+    /// Markers in order, without those that would make time stand still or run backwards.
+    pub fn normalize_markers(mut markers: Vec<WarpMarker>) -> Vec<WarpMarker> {
+        markers.retain(|m| m.beat.is_finite());
+        markers.sort_by_key(|m| m.frame);
+        let mut out: Vec<WarpMarker> = Vec::with_capacity(markers.len());
+        for marker in markers {
+            let later = |last: &WarpMarker| {
+                marker.frame > last.frame && marker.beat - last.beat > 1e-6
+            };
+            if out.last().is_none_or(later) && out.len() < Self::MAX_MARKERS {
+                out.push(marker);
+            }
+        }
+        out
+    }
+
     /// 归一化升降调。
     pub fn normalize_pitch(semitones: f64) -> f64 {
         if semitones.is_finite() {
@@ -407,6 +499,16 @@ impl AudioSource {
     pub fn normalize(mut self) -> Self {
         self.rate = Self::normalize_rate(self.rate);
         self.pitch_semitones = Self::normalize_pitch(self.pitch_semitones);
+        self.warp_bpm = Self::normalize_warp(self.warp_bpm);
+        self.markers = Self::normalize_markers(self.markers);
+        self.gain_db = if self.gain_db.is_finite() {
+            self.gain_db.clamp(*Self::GAIN_DB.start(), *Self::GAIN_DB.end())
+        } else {
+            0.0
+        };
+        for fade in [&mut self.fade_in, &mut self.fade_out] {
+            *fade = if fade.is_finite() { fade.clamp(0.0, Self::MAX_FADE) } else { 0.0 };
+        }
         self
     }
 }
@@ -1016,7 +1118,7 @@ mod tests {
                 frames: Some(480),
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             }),
         };
         let back: Clip = serde_json::from_str(&serde_json::to_string(&clip).unwrap()).unwrap();
@@ -1048,7 +1150,7 @@ mod tests {
             frames: None,
             rate: 1.0,
             pitch_semitones: 0.0,
-            warp_bpm: None,
+            ..Default::default()
         };
         assert_eq!(
             serde_json::to_string(&src).unwrap(),
@@ -1074,7 +1176,7 @@ mod tests {
             frames: None,
             rate: 2.5,
             pitch_semitones: -12.0,
-            warp_bpm: None,
+            ..Default::default()
         };
         let json = serde_json::to_string(&src).unwrap();
         assert!(json.contains("\"rate\":2.5"), "{json}");

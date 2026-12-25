@@ -757,6 +757,9 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
 
 /// 异步命令名（要 await 的那批）。
 const ASYNC_CMDS: &[&str] = &[
+    "split_clip",
+    "slice_clip",
+    "analyze_sample",
     "open_project",
     "analyze_project",
     "record_stop",
@@ -789,6 +792,20 @@ const ASYNC_CMDS: &[&str] = &[
 /// 异步命令表（打开工程、渲染、重扫插件这类要 await 的）。
 async fn run_async(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, RpcError> {
     match cmd {
+    "split_clip" => {
+        let (track, clip) = (take(&args, "track")?, take(&args, "clip")?);
+        let state = app.state::<Arc<AppState>>();
+        value(crate::commands::split_clip(state, track, clip, take(&args, "beat")?).await)
+    },
+    "slice_clip" => {
+        let (track, clip) = (take(&args, "track")?, take(&args, "clip")?);
+        let state = app.state::<Arc<AppState>>();
+        value(crate::commands::slice_clip(state, track, clip, take(&args, "beats")?).await)
+    },
+    "analyze_sample" => {
+        let state = app.state::<Arc<AppState>>();
+        value(crate::commands::analyze_sample(state, take(&args, "path")?).await)
+    },
     "open_project" => {
         let path: String = take(&args, "path")?;        let out = crate::commands::open_project(app.clone(), path).await;
         value(out)
@@ -959,6 +976,7 @@ pub const NAMES: &[&str] = &[
     "ai_yue_transcribe_cancel",
     "analyze_harmony",
     "analyze_project",
+    "analyze_sample",
     "analyze_track_overlap",
     "app_ready",
     "apply_sound_memory",
@@ -1050,6 +1068,7 @@ pub const NAMES: &[&str] = &[
     "singing_models",
     "singing_render",
     "singing_status",
+    "slice_clip",
     "svc_cancel",
     "svc_models",
     "svc_render",

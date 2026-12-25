@@ -633,7 +633,7 @@ fn enhance_input(
                 frames: input.source.frames,
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             },
             at: Some(input.track_index + 1),
         },
@@ -767,7 +767,7 @@ fn place_stems(
                 frames: input.source.frames,
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             },
             at: Some(input.track_index + 1 + i),
         });
@@ -1123,7 +1123,7 @@ fn land_master_audio(
                 frames: Some(frames as u64),
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             },
             at: None,
         },

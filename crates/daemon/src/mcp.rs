@@ -5783,15 +5783,9 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
         actor: &Actor,
         args: SplitArgs,
     ) -> Result<String, String> {
-        let (project, events) = commands::run_agent_as(
-            app,
-            actor.clone(),
-            Command::SplitClip {
-                track: TrackId(args.track),
-                clip: ClipId(args.clip),
-                beat: args.beat,
-            },
-        );
+        let state = app.state::<Arc<AppState>>();
+        let (project, events) =
+            commands::slice_clip_as(&state, actor.clone(), args.track, args.clip, vec![args.beat])?;
         let new_clip = events.iter().find_map(|e| match e {
             Event::ClipSplit { new_clip, .. } => Some(new_clip.0),
             _ => None,
@@ -7641,7 +7635,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 },
             },
         );

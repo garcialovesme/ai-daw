@@ -11,6 +11,7 @@ use ai_daw_analysis::{analyze, Report};
 use ai_daw_engine::audio::DecodedAudio;
 use ai_daw_engine::model::{
     AudioSource, Clip, ClipId, Note, PluginInstance, Project, Track, TrackId,
+    WarpMode,
 };
 use ai_daw_engine::player::Player;
 use ai_daw_engine::registry::PluginRegistry;
@@ -85,7 +86,7 @@ fn project_with_audio(path: &str, start_beats: f64, length_beats: f64) -> Projec
                 frames: None,
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             }),
         }],
         mixer: Default::default(),
@@ -420,4 +421,85 @@ fn audio_and_instrument_sum_on_the_same_track() {
         a.rms_dbfs,
         b.rms_dbfs
     );
+}
+
+/// The clip of `project_with_audio`, changed by `edit`, rendered on a silent mixer.
+fn render_clip(tempo: f64, length: f64, audio: Arc<DecodedAudio>, edit: impl Fn(&mut AudioSource)) -> Vec<f32> {
+    let mut project = project_with_audio("/tmp/x.wav", 0.0, length);
+    project.transport.tempo = tempo;
+    edit(project.tracks[0].clips[0].audio.as_mut().unwrap());
+    let assets = assets("/tmp/x.wav", audio);
+    let schedule = ScheduledEvents::from_project_with_assets(&project, SR, &assets);
+    let mut player = Player::new(schedule, &PluginRegistry::with_builtins(), SR, 512);
+    player.apply_command(TransportCommand::Play);
+    let frames = (length * 60.0 / tempo * SR) as usize;
+    let mut heard = Vec::new();
+    let mut out = vec![0.0; 1024];
+    while heard.len() < frames {
+        player.process_block(&mut out, 512);
+        heard.extend(out.chunks_exact(2).map(|f| f[0]));
+    }
+    heard.truncate(frames);
+    heard
+}
+
+#[test]
+fn repeating_material_fills_the_clip_from_its_loop_point() {
+    // 1 s of ramp; plays from 0.5 s, then loops 0.25..1 s.
+    let heard = render_clip(120.0, 8.0, ramp(48_000), |a| {
+        a.offset_frames = 24_000;
+        a.frames = Some(24_000);
+        a.repeat = true;
+        a.loop_frame = Some(12_000);
+    });
+    let full = heard[23_999] / (47_999.0 / 48_000.0);
+    for (at, frame) in [(0, 24_000), (24_000, 12_000), (59_999, 47_999), (60_000, 12_000), (96_000, 12_000)] {
+        let expected = frame as f32 / 48_000.0 * full;
+        assert!((heard[at] - expected).abs() < 1e-3, "frame {at}: {} instead of {expected}", heard[at]);
+    }
+}
+
+#[test]
+fn a_repeated_warped_loop_stays_on_the_beat() {
+    // One bar at 100 BPM, a single click at its start, in a project at 128 BPM.
+    let bar = 115_200;
+    let mut samples = vec![0.0f32; bar];
+    samples[..200].fill(0.8);
+    let audio = Arc::new(DecodedAudio { samples: samples.into(), channels: 1, sample_rate: SR });
+    let heard = render_clip(128.0, 64.0, audio, |a| {
+        a.warp_bpm = Some(100.0);
+        a.warp_mode = WarpMode::Beats;
+        a.frames = Some(bar as u64);
+        a.repeat = true;
+    });
+    let clicks: Vec<usize> = (1..heard.len())
+        .filter(|&i| heard[i].abs() > 0.1 && heard[i.saturating_sub(4_000)..i].iter().all(|x| x.abs() < 0.1))
+        .collect();
+    let bar_out = 4.0 * 60.0 / 128.0 * SR;
+    assert_eq!(clicks.len(), 15, "{clicks:?}");
+    for (i, click) in clicks.iter().enumerate() {
+        assert!((*click as f64 - (i + 1) as f64 * bar_out).abs() <= 2.0, "bar {}: {click}", i + 2);
+    }
+}
+
+#[test]
+fn gain_fades_and_reverse_apply_to_the_clip() {
+    let flat = || Arc::new(DecodedAudio { samples: vec![0.5; 96_000].into(), channels: 1, sample_rate: SR });
+    let plain = render_clip(120.0, 4.0, flat(), |_| {});
+    let shaped = render_clip(120.0, 4.0, flat(), |a| {
+        a.gain_db = -6.0;
+        a.fade_in = 0.1;
+        a.fade_out = 0.2;
+    });
+    let level = |at: usize| shaped[at] / plain[at];
+    let half = 10f32.powf(-6.0 / 20.0);
+    for (at, expected) in [(0, 0.0), (2_400, 0.5), (48_000, 1.0), (91_200, 0.5), (95_999, 0.0)] {
+        assert!((level(at) - expected * half).abs() < 0.01, "frame {at}: {}", level(at));
+    }
+
+    let forwards = render_clip(120.0, 2.0, ramp(48_000), |_| {});
+    let backwards = render_clip(120.0, 2.0, ramp(48_000), |a| a.reverse = true);
+    for i in 0..48_000 {
+        assert!((forwards[i] - backwards[47_999 - i]).abs() < 1e-5);
+    }
 }

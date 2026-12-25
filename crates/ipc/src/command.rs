@@ -256,6 +256,10 @@ pub enum Command {
         track: TrackId,
         clip: ClipId,
         beat: f64,
+        /// Frame of an audio clip's material heard on `beat`. Without it, the material is taken
+        /// to play evenly from one end of the clip to the other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_frame: Option<u64>,
     },
     /// 重命名整个工程。
     RenameProject { name: String },

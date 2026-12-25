@@ -28,7 +28,9 @@ pub mod scope;
 pub mod stretch;
 pub mod tempo;
 pub mod tap;
+pub mod transients;
 pub mod transport;
+pub mod warp;
 pub mod wav;
 
 pub use bus::Engine;

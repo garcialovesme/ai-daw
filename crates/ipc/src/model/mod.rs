@@ -6,7 +6,7 @@ pub mod track;
 pub mod transport;
 
 pub use clip::{
-    clamp_beats, clamp_range, AudioSource, BeatFilter, Clip, ClipId, ClipPlacement, ClipRef,
+    clamp_beats, clamp_range, AudioSource, BeatFilter, Clip, ClipId, ClipPlacement, ClipRef, WarpMarker, WarpMode,
     FitMode, Note, NoteEdit, NotePatch, NoteRange, PitchExpression, PitchPoint, StrumDirection,
     VelocityShape,
 };

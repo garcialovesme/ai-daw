@@ -19,6 +19,7 @@ use ai_daw_engine::render::{
     render_with_assets_and_sidechain_only_progress, render_with_assets_progress, RenderOptions,
 };
 use ai_daw_engine::tempo::TempoMap;
+use ai_daw_engine::warp::{continue_from, ClipTiming};
 use ai_daw_engine::transport::TransportCommand;
 use ai_daw_engine::wav::{wav_bytes, write_wav_with_options, WavBitDepth, WavOptions};
 use ai_daw_host_vst3::{CatalogPlugin, EditorHandle, SkippedPlugin};
@@ -1192,11 +1193,14 @@ pub(crate) fn set_clip_rate_as(
     {
         if let Some(src) = &c.audio {
             if src.rate > 1e-9 {
-                let map = TempoMap::from_transport(&project.transport);
-                let span = map.beats_to_seconds(c.start + c.length) - map.beats_to_seconds(c.start);
-                let target = span * (src.rate / rate);
-                let start_sec = map.beats_to_seconds(c.start);
-                let length = map.seconds_to_beats(start_sec + target) - c.start;
+                let length = if src.warp_bpm.is_some() {
+                    c.length * (src.rate / rate)
+                } else {
+                    let map = TempoMap::from_transport(&project.transport);
+                    let start = map.beats_to_seconds(c.start);
+                    let span = map.beats_to_seconds(c.start + c.length) - start;
+                    map.seconds_to_beats(start + span * (src.rate / rate)) - c.start
+                };
                 if length > 1e-6 && (length - c.length).abs() > 1e-6 {
                     commands.push(Command::ResizeClip {
                         track: track_id,
@@ -1250,29 +1254,11 @@ pub(crate) fn trim_clip_as(
     if let Some(src) = &existing.audio {
         let audio = state.assets.load(&src.path)?;
         let map = TempoMap::from_transport(&project.transport);
-        // 方框起点移动了多少 = 素材跟着平移多少；窗口 = 方框对应的素材帧数。
-        // 换算含片段速度 `rate`（见 `trimmed_window`）。
-        let (offset, frames) = trimmed_window(
-            &map,
-            existing.start,
-            start,
-            length,
-            src.offset_frames,
-            audio.frames() as u64,
-            audio.sample_rate,
-            src.rate,
-        );
+        let material = (audio.frames() as u64, audio.sample_rate);
         commands.push(Command::SetClipAudio {
             track: track_id,
             clip: clip_id,
-            audio: Some(AudioSource {
-                path: src.path.clone(),
-                offset_frames: offset,
-                frames: Some(frames),
-                rate: src.rate,
-                pitch_semitones: src.pitch_semitones,
-                warp_bpm: None,
-            }),
+            audio: Some(trimmed_source(&map, src, material, existing.start, start, length)),
         });
     } else if !existing.notes.is_empty() {
         // MIDI 片段同样统一为「收起 / 展开」：音符存的是**相对片段起点**的拍，直接挪起点会把
@@ -1354,14 +1340,8 @@ pub fn clip_bounds_impl(state: &AppState,
     };
     let map = TempoMap::from_transport(&project.transport);
     let audio = state.assets.load(&src.path)?;
-    let (min_start, max_end) = clip_bounds_for(
-        &map,
-        c.start,
-        src.offset_frames,
-        audio.frames() as u64,
-        audio.sample_rate,
-        src.rate,
-    );
+    let material = (audio.frames() as u64, audio.sample_rate);
+    let (min_start, max_end) = clip_bounds_for(&map, src, material, c.start);
     Ok(ClipBounds { min_start, max_end })
 }
 
@@ -2785,6 +2765,8 @@ pub fn session_edit(
                 | Command::SetClipWarp { .. }
                 | Command::AddMidiClip { .. }
                 | Command::AddAudioClip { .. }
+                | Command::SetClipAudio { .. }
+                | Command::ResizeClip { .. }
         )
     });
     if !allowed {
@@ -2819,25 +2801,6 @@ pub fn session_back_to_arrangement(
     state.audio.send(TransportCommand::BackToArrangement { track: track.map(TrackId) })
 }
 
-/// Longest audio treated as a loop when it is dropped into a slot, in seconds.
-const LOOP_SECONDS: f64 = 32.0;
-
-/// Guess how many beats a loop of this duration holds, given the project tempo.
-///
-/// Loops are cut to whole bars, or to one or two beats when very short; of the lengths that
-/// qualify, take the one whose tempo is nearest the project's. `None` = not a loop.
-fn loop_beats(seconds: f64, tempo: f64) -> Option<f64> {
-    if !(seconds > 0.0 && seconds <= LOOP_SECONDS) {
-        return None;
-    }
-    [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0]
-        .into_iter()
-        .map(|beats| (beats, (beats * 60.0 / seconds / tempo).log2().abs()))
-        .filter(|(_, distance)| *distance <= 0.5)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(beats, _)| beats)
-}
-
 /// Load an audio file into a Session View slot. Loops follow the project tempo; longer
 /// recordings play once at their own speed.
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -2866,7 +2829,7 @@ pub async fn session_add_audio_impl(
         return Err(format!("no audio in {path}"));
     }
     let tempo = state.engine.lock().unwrap().project().transport.tempo;
-    let beats = loop_beats(seconds, tempo);
+    let (source, beats) = crate::samples::source_for(&path, &audio, tempo);
     let name = std::path::Path::new(&path)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -2876,14 +2839,7 @@ pub async fn session_add_audio_impl(
         start: 0.0,
         length: beats.unwrap_or(seconds * tempo / 60.0),
         notes: vec![],
-        audio: Some(AudioSource {
-            path,
-            offset_frames: 0,
-            frames: Some(audio.frames() as u64),
-            rate: 1.0,
-            pitch_semitones: 0.0,
-            warp_bpm: beats.map(|b| b * 60.0 / seconds),
-        }),
+        audio: Some(source),
     };
     let slot = ai_daw_engine::model::SlotContent { clip, name, looped: beats.is_some() };
     let command = Command::SetSlot { track: TrackId(track), scene, slot: Some(slot) };
@@ -3580,78 +3536,58 @@ pub(crate) fn natural_length_beats(project: &Project, start: f64, seconds: f64) 
     map.seconds_to_beats(start_sec + seconds) - start
 }
 
-/// **时间轴秒 → 素材源帧**，含片段的播放速度 `rate`。
+/// The source of an audio clip whose edges were dragged to `new_start` and `new_start + length`:
+/// the material stays where it is on the timeline, only the visible part changes.
 ///
-/// 音频片段的语义（见 `specs/2026-10-09-audio-clip-design.md` §3）：时间轴 1 秒 = 素材 **`rate`** 秒
-/// （`rate = 2` 就是「一秒听两秒素材」）。所以**任何在「拍 / 时间轴秒」与「素材帧」之间换算的地方
-/// 都必须带上它**——漏掉就会出现「改了播放速度以后再拖动片段，音频被砍掉一半（后半段静音）」这类错误。
-pub(crate) fn span_to_source_frames(seconds: f64, sample_rate: f64, rate: f64) -> f64 {
-    (seconds * sample_rate * rate).round().max(0.0)
-}
-
-/// **素材源帧 → 时间轴秒**，含片段的播放速度 `rate`（[`span_to_source_frames`] 的逆）。
-pub(crate) fn source_frames_to_span(frames: f64, sample_rate: f64, rate: f64) -> f64 {
-    frames / (sample_rate * rate.max(1e-9))
-}
-
-/// 裁剪 / 移动一个音频片段后，它引用的素材窗口：`(offset_frames, frames)`。
-///
-/// - `old_start` / `new_start`：方框起点（拍），两者之差就是要平移的素材量；
-/// - `length`：新的方框长度（拍）；
-/// - 返回值都已夹到素材范围内（窗口至少 1 帧）。
-///
-/// 抽成纯函数是为了**能被单测直接钉住**：这套换算漏掉 `rate` 时，改了播放速度以后再拖动片段
-/// 就会把音频砍掉一半（后半段静音），而这类错误在界面里很难一眼看出来。
-pub(crate) fn trimmed_window(
+/// `total` is the length of the material in frames, `sample_rate` its rate.
+pub(crate) fn trimmed_source(
     map: &TempoMap,
+    source: &AudioSource,
+    (total, sample_rate): (u64, f64),
     old_start: f64,
     new_start: f64,
     length: f64,
-    offset_frames: u64,
-    total: u64,
-    sample_rate: f64,
-    rate: f64,
-) -> (u64, u64) {
-    let shift = span_to_source_frames(
-        map.beats_to_seconds(new_start) - map.beats_to_seconds(old_start),
-        sample_rate,
-        rate,
-    ) as i64;
-    let offset = (offset_frames as i64 + shift).clamp(0, total as i64) as u64;
-    let visible = span_to_source_frames(
-        map.beats_to_seconds(new_start + length) - map.beats_to_seconds(new_start),
-        sample_rate,
-        rate,
-    ) as u64;
-    (
-        offset,
-        visible.clamp(1, total.saturating_sub(offset).max(1)),
-    )
+) -> AudioSource {
+    let timing = ClipTiming::new(source, sample_rate, old_start, map);
+    let frame = |beat: f64| timing.frame_at(beat).round().clamp(0.0, total as f64) as u64;
+    if source.repeat {
+        // The end of the clip cuts the repetitions off; the material that repeats stays the same.
+        if new_start > old_start {
+            return continue_from(source, (total, sample_rate), old_start, new_start, map)
+                .unwrap_or_else(|| source.clone());
+        }
+        let end = source.frames.map_or(total, |frames| source.offset_frames + frames);
+        let offset_frames = frame(new_start);
+        return AudioSource {
+            offset_frames,
+            frames: Some(end - offset_frames),
+            loop_frame: Some(source.loop_frame.unwrap_or(source.offset_frames)),
+            ..source.clone()
+        };
+    }
+    let offset_frames = frame(new_start);
+    let visible = frame(new_start + length).saturating_sub(offset_frames);
+    AudioSource {
+        offset_frames,
+        frames: Some(visible.clamp(1, total.saturating_sub(offset_frames).max(1))),
+        ..source.clone()
+    }
 }
 
-/// 音频片段能「展开」到的范围（拍）：左端 = 素材第一帧所在的位置，右端 = 素材最后一帧所在的位置。
-///
-/// **素材帧除以 `rate` 才是时间轴秒**：`rate = 2` 时两秒素材只占一秒时间轴——漏掉它，
-/// 界面就能把右边缘拖到素材早已放完之后，露出一段没有声音的空档。
+/// How far the edges of an audio clip can be dragged, in beats: to where the first and the last
+/// frame of its material are heard. A clip that repeats has no last frame.
 pub(crate) fn clip_bounds_for(
     map: &TempoMap,
+    source: &AudioSource,
+    (total, sample_rate): (u64, f64),
     start: f64,
-    offset_frames: u64,
-    total: u64,
-    sample_rate: f64,
-    rate: f64,
 ) -> (f64, f64) {
-    let t0 = map.beats_to_seconds(start);
-    let consumed = source_frames_to_span(offset_frames as f64, sample_rate, rate);
-    let available = source_frames_to_span(
-        total.saturating_sub(offset_frames) as f64,
-        sample_rate,
-        rate,
-    );
-    (
-        map.seconds_to_beats(t0 - consumed),
-        map.seconds_to_beats(t0 + available),
-    )
+    let timing = ClipTiming::new(source, sample_rate, start, map);
+    let end = match source.repeat {
+        true => ai_daw_engine::model::Clip::MAX_START_BEATS,
+        false => start + timing.length_to(total as f64),
+    };
+    (timing.beat_at(0.0), end)
 }
 
 /// 音频导入的解码进度（与前端 `ImportProgress` 一一对应）。
@@ -3739,30 +3675,17 @@ pub async fn import_audio_impl(
         return Err(err);
     }
     let start = ai_daw_engine::model::Clip::normalize_start(start);
-    let length = {
+    let tempo = {
         let engine = state.engine.lock().unwrap();
-        natural_length_beats(engine.project(), start, seconds)
+        TempoMap::from_transport(&engine.project().transport).tempo_at(start)
     };
+    let (source, beats) = crate::samples::source_for(&path, &audio, tempo);
+    let length = beats.unwrap_or_else(|| {
+        natural_length_beats(state.engine.lock().unwrap().project(), start, seconds)
+    });
     emit_import(&**state.host(), &path, "done", frames, Some(frames), None);
-    Ok(run_daemon(
-        state,
-        Actor::Human,
-        vec![Command::AddAudioClip {
-            track: TrackId(track),
-            start,
-            length,
-            // 记下素材总帧数：切分时才知道「左半段到哪停」（否则会一路播到结尾、被拉伸）。
-            source: AudioSource {
-                path,
-                offset_frames: 0,
-                frames: Some(frames),
-                rate: 1.0,
-                pitch_semitones: 0.0,
-                warp_bpm: None,
-            },
-        }],
-    )
-    .0)
+    let command = Command::AddAudioClip { track: TrackId(track), start, length, source };
+    Ok(run_daemon(state, Actor::Human, vec![command]).0)
 }
 
 /// 导入一段音频到轨道（Tauri 入口）。
@@ -3804,76 +3727,82 @@ pub fn add_audio_clip(
                 frames,
                 rate: 1.0,
                 pitch_semitones: 0.0,
-                warp_bpm: None,
+                ..Default::default()
             },
         },
     )
 }
 
 /// 在第 `beat` 拍切分片段（razor）：左半段沿用原 id，右半段是新片段。
-///
-/// 旧工程的音频片段可能没记素材窗口长度，切分需要它，所以先从素材库补上——补写与切分在
-/// **同一批命令**里执行，因此仍然只占一个撤销步骤。
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn split_clip(
-    app: crate::tauri_api::AppHandle,
     state: State<'_, Arc<AppState>>,
     track: u64,
     clip: u64,
     beat: f64,
 ) -> Result<Project, String> {
-    let stale_audio = {
-        let engine = state.engine.lock().unwrap();
-        engine
-            .project()
-            .clip(TrackId(track), ClipId(clip))
-            .and_then(|c| c.audio.clone())
-            .filter(|a| a.frames.is_none())
-    };
+    slice_clip(state, track, clip, vec![beat]).await
+}
+
+/// Cut a clip on every one of `beats`, as one edit.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn slice_clip(
+    state: State<'_, Arc<AppState>>,
+    track: u64,
+    clip: u64,
+    beats: Vec<f64>,
+) -> Result<Project, String> {
+    let state = state.inner().clone();
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        slice_clip_as(&state, Actor::Human, track, clip, beats).map(|(project, _)| project)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shared by the interface and the MCP tool. May load the material, which takes a while.
+pub(crate) fn slice_clip_as(
+    state: &AppState,
+    actor: Actor,
+    track: u64,
+    clip: u64,
+    mut beats: Vec<f64>,
+) -> Result<(Project, Vec<Event>), String> {
+    let (track, clip) = (TrackId(track), ClipId(clip));
+    let project = state.engine.lock().unwrap().project().clone();
+    let existing = project.clip(track, clip).ok_or("片段不存在")?;
+    // From the last cut to the first, every cut falls into the clip that keeps the id.
+    beats.retain(|beat| beat.is_finite());
+    beats.sort_by(|a, b| b.total_cmp(a));
 
     let mut commands = Vec::new();
-    if let Some(src) = stale_audio {
-        let assets = Arc::clone(&state.assets);
-        let path = src.path.clone();
-        let audio = crate::tauri_api::async_runtime::spawn_blocking(move || assets.load(&path))
-            .await
-            .map_err(|e| e.to_string())??;
-        // 切分按「方框占素材窗口的比例」切，所以要补的是**方框对应的帧数**（不是到素材结尾）。
-        let (clip_start, clip_len, transport) = {
-            let engine = state.engine.lock().unwrap();
-            let p = engine.project();
-            let c = p
-                .track(TrackId(track))
-                .and_then(|t| t.clips.iter().find(|c| c.id == ClipId(clip)))
-                .ok_or("片段不存在")?;
-            (c.start, c.length, p.transport.clone())
-        };
-        let map = TempoMap::from_transport(&transport);
-        let span = map.beats_to_seconds(clip_start + clip_len) - map.beats_to_seconds(clip_start);
-        let total = audio.frames() as u64;
-        let offset = src.offset_frames.min(total);
-        // 左半段吃掉多少素材帧：同样要带上 `rate`（时间轴 1 秒 = 素材 `rate` 秒）。
-        let visible = span_to_source_frames(span, audio.sample_rate, src.rate).max(1.0) as u64;
-        commands.push(Command::SetClipAudio {
-            track: TrackId(track),
-            clip: ClipId(clip),
-            audio: Some(AudioSource {
-                path: src.path,
-                offset_frames: offset,
-                frames: Some(visible.clamp(1, total.saturating_sub(offset).max(1))),
-                rate: src.rate,
-                pitch_semitones: src.pitch_semitones,
-                warp_bpm: None,
-            }),
-        });
+    let mut frames = vec![None; beats.len()];
+    if let Some(source) = &existing.audio {
+        let audio = state.assets.load(&source.path)?;
+        let map = TempoMap::from_transport(&project.transport);
+        let material = (audio.frames() as u64, audio.sample_rate);
+        for (frame, beat) in frames.iter_mut().zip(&beats) {
+            let rest = continue_from(source, material, existing.start, *beat, &map);
+            *frame = rest.map(|source| source.offset_frames);
+        }
+        if source.frames.is_none() {
+            // Splitting divides the window, so it has to be known.
+            let offset = source.offset_frames.min(material.0);
+            let frames = Some(material.0 - offset);
+            commands.push(Command::SetClipAudio {
+                track,
+                clip,
+                audio: Some(AudioSource { frames, ..source.clone() }),
+            });
+        }
     }
-    commands.push(Command::SplitClip {
-        track: TrackId(track),
-        clip: ClipId(clip),
-        beat,
-    });
-
-    Ok(run_all(&app, &state, Actor::Human, commands).0)
+    commands.extend(beats.iter().zip(frames).map(|(beat, at_frame)| Command::SplitClip {
+        track,
+        clip,
+        beat: *beat,
+        at_frame,
+    }));
+    Ok(run_daemon(state, actor, commands))
 }
 
 /// 片段波形：包络 + 素材采样率。
@@ -3890,6 +3819,21 @@ pub struct WaveformSlice {
     pub frames: u64,
     /// 窗口在素材里的起点（源帧，夹紧后）。
     pub offset_frames: u64,
+}
+
+/// What the sample editor shows of a file: its hits and tempo.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn analyze_sample(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<crate::samples::SampleAnalysis, String> {
+    let state = state.inner().clone();
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        let tempo = state.engine.lock().unwrap().project().transport.tempo;
+        Ok(crate::samples::analyze(&path, &*state.assets.load(&path)?, tempo))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 取某个音频文件的波形包络（每桶 min/max 各一个值，长度 = `buckets * 2`），供界面绘制。
@@ -4094,7 +4038,7 @@ pub(crate) fn record_stop_as(
                     frames: Some(audio.frames() as u64),
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 },
             },
         )
@@ -5712,7 +5656,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 }),
             }],
             mixer: MixerChannel {
@@ -5759,71 +5703,81 @@ mod tests {
         );
     }
 
-    // ---- 拍 ↔ 素材帧的换算（必须带上片段的播放速度 rate）----
+    /// 8 s of material at 48 kHz.
+    const MATERIAL: (u64, f64) = (384_000, 48_000.0);
 
-    /// 120 BPM：1 拍 = 0.5 s，1 s = 2 拍。素材按 48 kHz 计。
-    fn map120() -> TempoMap {
-        TempoMap::from_transport(&Transport::default())
+    fn at_rate(rate: f64) -> AudioSource {
+        AudioSource { rate, ..Default::default() }
     }
 
-    /// 回归：裁剪 / 移动时，方框吃掉的素材量 = 方框秒数 × `rate`。
-    ///
-    /// 早先这里漏了 `rate`，于是「改了播放速度以后再拖动片段」会把窗口设成一半
-    /// （`rate = 2` 时只播前半段，后半段静音）——听感就是「变速之后没法用了」。
+    fn trimmed(source: &AudioSource, old_start: f64, new_start: f64, length: f64) -> AudioSource {
+        let map = TempoMap::from_transport(&Transport::default()); // 120 BPM
+        trimmed_source(&map, source, MATERIAL, old_start, new_start, length)
+    }
+
     #[test]
     fn trimming_consumes_material_in_proportion_to_playback_rate() {
-        let map = map120();
-        let total = 384_000; // 8 s 素材
-                             // 4 拍 = 2 s 时间轴。
-        let (offset, frames) = trimmed_window(&map, 0.0, 0.0, 4.0, 0, total, 48_000.0, 2.0);
-        assert_eq!(offset, 0);
-        assert_eq!(frames, 192_000, "rate=2：2 s 时间轴要吃 4 s 素材");
-        // 原速仍是 2 s（与改动前逐位一致）。
-        let (_, frames1) = trimmed_window(&map, 0.0, 0.0, 4.0, 0, total, 48_000.0, 1.0);
-        assert_eq!(frames1, 96_000);
-        // 放慢到 0.5×：只吃 1 s。
-        let (_, frames_half) = trimmed_window(&map, 0.0, 0.0, 4.0, 0, total, 48_000.0, 0.5);
-        assert_eq!(frames_half, 48_000);
+        for (rate, frames) in [(2.0, 192_000), (1.0, 96_000), (0.5, 48_000)] {
+            let source = trimmed(&at_rate(rate), 0.0, 0.0, 4.0);
+            assert_eq!((source.offset_frames, source.frames), (0, Some(frames)));
+        }
     }
 
-    /// 整体平移片段时，素材偏移同样按 `rate` 走；拖出素材开头会被夹住。
     #[test]
-    fn moving_a_clip_shifts_the_window_by_playback_rate() {
-        let map = map120();
-        let total = 384_000;
-        // 从第 0 拍移到第 4 拍（时间轴 +2 s）：rate=2 → 素材偏移 +4 s。
-        let (offset, _) = trimmed_window(&map, 0.0, 4.0, 4.0, 0, total, 48_000.0, 2.0);
-        assert_eq!(offset, 192_000);
-        let (offset1, _) = trimmed_window(&map, 0.0, 4.0, 4.0, 0, total, 48_000.0, 1.0);
-        assert_eq!(offset1, 96_000);
-        // 反向拖出素材开头：夹到 0，不出现负偏移。
-        let (clamped, _) = trimmed_window(&map, 4.0, 0.0, 4.0, 0, total, 48_000.0, 2.0);
-        assert_eq!(clamped, 0);
+    fn dragging_the_start_moves_the_window_by_playback_rate() {
+        assert_eq!(trimmed(&at_rate(2.0), 0.0, 4.0, 4.0).offset_frames, 192_000);
+        assert_eq!(trimmed(&at_rate(1.0), 0.0, 4.0, 4.0).offset_frames, 96_000);
+        assert_eq!(trimmed(&at_rate(2.0), 4.0, 0.0, 4.0).offset_frames, 0);
     }
 
-    /// 回归：可拖范围也要按 `rate` 折算，否则右边缘能拖到素材早已放完之后，露出一段静音。
+    #[test]
+    fn trimming_keeps_everything_else_about_the_clip() {
+        let source = AudioSource {
+            path: "x".into(),
+            warp_bpm: Some(60.0),
+            markers: vec![ai_daw_engine::model::WarpMarker { frame: 0, beat: 0.0 }],
+            gain_db: -3.0,
+            pitch_semitones: 5.0,
+            ..Default::default()
+        };
+        // At 60 BPM a beat of the material is 48 000 frames, whatever the project tempo.
+        let expected =
+            AudioSource { offset_frames: 48_000, frames: Some(96_000), ..source.clone() };
+        assert_eq!(trimmed(&source, 0.0, 1.0, 2.0), expected);
+    }
+
+    #[test]
+    fn trimming_a_repeating_clip_leaves_its_loop_alone() {
+        let source = AudioSource {
+            offset_frames: 24_000,
+            frames: Some(96_000),
+            repeat: true,
+            ..Default::default()
+        };
+        let longer = trimmed(&source, 4.0, 4.0, 40.0);
+        assert_eq!((longer.offset_frames, longer.frames), (24_000, Some(96_000)));
+        let later = trimmed(&source, 4.0, 9.0, 4.0); // one beat into the second pass
+        assert_eq!((later.offset_frames, later.loop_frame), (48_000, Some(24_000)));
+        let earlier = trimmed(&source, 4.0, 3.0, 5.0);
+        assert_eq!((earlier.offset_frames, earlier.frames), (0, Some(120_000)));
+        assert_eq!(earlier.loop_frame, Some(24_000));
+    }
+
     #[test]
     fn clip_bounds_account_for_playback_rate() {
-        let map = map120();
-        // 第 0 拍的片段、8 s 素材：rate=2 时只能向右展开 4 s 时间轴 = 第 8 拍。
-        let (min_start, max_end) = clip_bounds_for(&map, 0.0, 0, 384_000, 48_000.0, 2.0);
-        assert_eq!(min_start, 0.0);
-        assert!(
-            (max_end - 8.0).abs() < 1e-9,
-            "rate=2 应到第 8 拍，实际 {max_end}"
-        );
-        // 原速：展开到 8 s = 第 16 拍。
-        let (_, max_end1) = clip_bounds_for(&map, 0.0, 0, 384_000, 48_000.0, 1.0);
-        assert!(
-            (max_end1 - 16.0).abs() < 1e-9,
-            "rate=1 应到第 16 拍，实际 {max_end1}"
-        );
-        // 已消耗的素材也除以 rate：偏移 2 s 素材在 rate=2 下只占 1 s 时间轴。
-        let (min2, _) = clip_bounds_for(&map, 4.0, 96_000, 384_000, 48_000.0, 2.0);
-        assert!(
-            (min2 - 2.0).abs() < 1e-9,
-            "第 4 拍（2 s）左移 1 s → 第 2 拍，实际 {min2}"
-        );
+        let map = TempoMap::from_transport(&Transport::default());
+        let bounds = |source: &AudioSource, start| clip_bounds_for(&map, source, MATERIAL, start);
+        let close = |a: (f64, f64), b: (f64, f64)| {
+            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{a:?} != {b:?}");
+        };
+        close(bounds(&at_rate(2.0), 0.0), (0.0, 8.0));
+        close(bounds(&at_rate(1.0), 0.0), (0.0, 16.0));
+        let later = AudioSource { offset_frames: 96_000, ..at_rate(2.0) };
+        close(bounds(&later, 4.0), (2.0, 10.0));
+        let warped = AudioSource { warp_bpm: Some(60.0), ..Default::default() };
+        close(bounds(&warped, 0.0), (0.0, 8.0));
+        let repeating = AudioSource { repeat: true, ..warped };
+        assert!(bounds(&repeating, 0.0).1 > 1e4);
     }
 
     /// 音色记忆：从轨道抓快照 → 应用回去，乐器/效果链/增益声像逐值一致，且只占一个撤销步。
@@ -5929,15 +5883,5 @@ mod tests {
 
         // 不存在的轨道必须明确报错，不能静默成功。
         assert!(apply_sound_memory_inner(&state, TrackId(9999), &memory, Actor::Human).is_err());
-    }
-
-    #[test]
-    fn loops_are_recognized_by_their_length() {
-        // Two bars recorded at 125 BPM, dropped into a 120 BPM project.
-        assert_eq!(loop_beats(8.0 * 60.0 / 125.0, 120.0), Some(8.0));
-        assert_eq!(loop_beats(0.5, 120.0), Some(1.0));
-        // As long as a song: leave it alone.
-        assert_eq!(loop_beats(180.0, 120.0), None);
-        assert_eq!(loop_beats(0.0, 120.0), None);
     }
 }

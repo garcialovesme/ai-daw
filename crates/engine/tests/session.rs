@@ -356,6 +356,7 @@ fn audio_project(warp_bpm: Option<f64>, tempo: f64) -> (Project, HashMap<String,
         rate: 1.0,
         pitch_semitones: 0.0,
         warp_bpm,
+        ..Default::default()
     });
     // One beat at 120 BPM whose samples count upwards.
     let samples: Vec<f32> = (0..24_000).map(|i| i as f32 / 24_000.0).collect();
@@ -389,5 +390,5 @@ fn a_warped_clip_follows_the_tempo() {
     let (p, assets) = audio_project(Some(120.0), 90.0);
     let schedule = ScheduledEvents::from_project_with_assets(&p, RATE, &assets);
     let clip = schedule.tracks[0].launch_clips[0].audio.as_ref().unwrap();
-    assert!((clip.rate - 0.75).abs() < 1e-9);
+    assert!((clip.reading.curve.constant_slope().unwrap() - 0.75).abs() < 1e-9);
 }

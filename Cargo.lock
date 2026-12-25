@@ -114,6 +114,7 @@ dependencies = [
  "hound",
  "mp3lame-encoder",
  "rtrb 0.4.0",
+ "rustfft",
  "serde",
  "serde_json",
  "tempfile",

@@ -4,11 +4,13 @@ use ai_daw_plugin_api::{MidiEvent, ParamId};
 
 use crate::audio::{DecodedAudio, SampleProvider};
 use crate::model::{
-    note_tag_key, ArticulationSwitch, AutomationPoint, MixerChannel, MpeConfig, Note,
-    PitchExpression, PluginInstance, Project, TrackId, TrackMeta,
+    note_tag_key, ArticulationSwitch, AudioSource, AutomationPoint, MixerChannel, MpeConfig, Note,
+    PitchExpression, PluginInstance, Project, TrackId, TrackMeta, WarpMode,
 };
 use crate::player::db_to_linear;
+use crate::stretch::Reading;
 use crate::tempo::TempoMap;
+use crate::warp::ClipTiming;
 
 /// 单颗音符最多展开多少个音高表达事件（约 40 秒 @100 Hz，足够任何真实乐句）。
 const MAX_EXPRESSION_EVENTS: usize = 4096;
@@ -128,34 +130,27 @@ pub struct ScheduledMidi {
     pub event: MidiEvent,
 }
 
-/// 一条已定绝对帧、且已接上素材的音频片段。
+/// An audio clip placed on the output's timeline and connected to its material.
 ///
-/// 语义（见 `specs/2026-10-09-audio-clip-design.md`）：`length`（拍）只决定时间轴**方框**；
-/// 素材按 `rate`（播放速度）播放、**与工程 BPM 解耦**——改 BPM 不改音频；素材放完或方框到头
-/// 即停。`pitch_semitones` 由 `stretch::Stretcher` 施加（**变速不变调**）。
+/// The clip's length in beats is a window: what lies beyond its end is not heard, and nothing is
+/// if the material ends first. Unless the clip is warped, the material keeps its own speed
+/// whatever the tempo (`specs/2026-10-09-audio-clip-design.md`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledAudioClip {
-    /// 片段起始的绝对帧（含）。
+    /// First frame of the clip.
     pub start_frame: u64,
-    /// 片段结束的绝对帧（不含）——可听上界。
+    /// End of the clip, exclusive.
     pub end_frame: u64,
-    /// 素材内的起始帧（crop 起点，已按素材长度夹紧）。
-    pub offset_frames: u64,
-    /// 素材窗口长度（源帧）：`offset_frames` 起取多少帧。
-    pub source_window_frames: u64,
-    /// 播放速度倍率（1.0 = 原速）。改它只改时长，不变调。
-    pub rate: f64,
-    /// **素材采样率 / 工程采样率**（素材率与输出率不同时必须按它重采样读取）。
-    ///
-    /// 播放器按**输出帧**推进（`start_frame` / `end_frame` 都是输出帧），而素材存的是**它自己
-    /// 采样率下**的帧。两者不同时读指针每个输出帧必须前进 `source_ratio` 个源帧——那正是采样率
-    /// 换算（用 `lerp_frame` 插值），时长与音高都不变。缺了它就等于「把素材按输出率硬播」：
-    /// 44.1 kHz 素材在 48 kHz 工程里会快 8.8% 并升调，尾端还会被方框截掉。
-    pub source_ratio: f64,
-    /// 升降调（半音，0 = 不变）。改它只变调，不改时长。
-    pub pitch_semitones: f64,
-    /// 已解码素材（构造播放器前加载完毕，播放路径只读）。
+    /// Which part of the material is heard when, counted from `start_frame`.
+    pub reading: crate::stretch::Reading,
+    /// Material, decoded in advance, and the hits in it (empty if the mode does without).
     pub audio: Arc<DecodedAudio>,
+    pub transients: Arc<[u64]>,
+    /// Linear volume.
+    pub gain: f32,
+    /// Lengths of the fades, in frames.
+    pub fade_in: u64,
+    pub fade_out: u64,
 }
 
 /// 一条带音高表达的音符，供播放器在「插件不支持逐音表达」时折叠成通道弯音。
@@ -214,37 +209,72 @@ pub(crate) fn tick_clock() -> (TempoMap, f64) {
     (TempoMap::from_transport(&transport), TICKS_PER_BEAT * 2.0)
 }
 
-/// Connect a clip to its material. `None` if there is nothing to play.
+/// Most repetitions of the material in one clip.
+const MAX_REPEATS: usize = 4_096;
+
+/// Connect a clip to its material. The result is empty if there is nothing to play, and holds one
+/// entry per repetition if the material repeats.
+///
+/// `place` gives the output frame of a beat, `end` the last beat of the clip.
 fn schedule_audio(
-    source: &crate::model::AudioSource,
+    source: &AudioSource,
     assets: &dyn SampleProvider,
-    (start_frame, end_frame): (u64, u64),
-    tempo: f64,
+    (start, end): (f64, f64),
+    place: impl Fn(f64) -> u64,
+    tempo: &TempoMap,
     sample_rate: f64,
-) -> Option<ScheduledAudioClip> {
-    let audio = assets.get(&source.path)?;
+) -> Vec<ScheduledAudioClip> {
+    let Some(audio) = assets.get(&source.path) else { return Vec::new() };
+    let audio = if source.reverse { crate::transients::reversed(&audio) } else { audio };
     let total = audio.frames() as u64;
     let offset = source.offset_frames.min(total);
     // 素材窗口 = 显式长度（切分/裁剪记录下来的）或「到结尾」；都要夹到可用范围。
     let window = source.frames.unwrap_or(total - offset).min(total - offset);
-    if window == 0 || end_frame <= start_frame {
-        return None;
+    if window == 0 || !(audio.sample_rate > 0.0 && sample_rate > 0.0) {
+        return Vec::new();
     }
-    Some(ScheduledAudioClip {
-        start_frame,
-        end_frame,
-        offset_frames: offset,
-        source_window_frames: window,
-        rate: source.rate_at(tempo),
-        // 素材与工程采样率不同 → 读指针要按这个比值重采样（见字段文档）。
-        source_ratio: if sample_rate > 0.0 && audio.sample_rate > 0.0 {
-            audio.sample_rate / sample_rate
-        } else {
-            1.0
-        },
-        pitch_semitones: crate::model::AudioSource::normalize_pitch(source.pitch_semitones),
-        audio,
-    })
+    let to = (offset + window) as f64;
+    let again = source.loop_frame.filter(|frame| (*frame as f64) < to).unwrap_or(offset);
+    let again = AudioSource { offset_frames: again, ..source.clone() };
+    let transients = match source.warp_mode {
+        WarpMode::Beats | WarpMode::Complex => crate::transients::transients(&audio),
+        _ => Arc::from([]),
+    };
+    let fade = |seconds: f64| (seconds * sample_rate).round() as u64;
+
+    let mut clips = Vec::new();
+    let mut at = start;
+    while at < end - 1e-9 && clips.len() < MAX_REPEATS {
+        let pass = if at == start { source } else { &again };
+        let timing = ClipTiming::new(pass, audio.sample_rate, at, tempo);
+        let next = at + timing.length_to(to);
+        let repeats = source.repeat && next > at + 1e-3;
+        let clip_end = if repeats { next.min(end) } else { end };
+        let (start_frame, end_frame) = (place(at), place(clip_end));
+        if end_frame > start_frame {
+            clips.push(ScheduledAudioClip {
+                start_frame,
+                end_frame,
+                reading: Reading {
+                    curve: timing.playback(clip_end, sample_rate),
+                    end: to,
+                    mode: source.warp_mode,
+                    pitch_semitones: AudioSource::normalize_pitch(source.pitch_semitones),
+                    source_ratio: audio.sample_rate / sample_rate,
+                },
+                audio: audio.clone(),
+                transients: transients.clone(),
+                gain: 10f64.powf(source.gain_db / 20.0) as f32,
+                fade_in: if at == start { fade(source.fade_in) } else { 0 },
+                fade_out: if clip_end == end { fade(source.fade_out) } else { 0 },
+            });
+        }
+        if !repeats {
+            break;
+        }
+        at = next;
+    }
+    clips
 }
 
 /// Lay out one Session View clip on its own timeline.
@@ -265,7 +295,13 @@ fn schedule_launch_clip(
         audio: None,
     };
     if let Some(source) = &slot.clip.audio {
-        out.audio = schedule_audio(source, assets, (0, u64::MAX), tempo, sample_rate);
+        // The clip repeats as a whole, and its clock is the launcher's.
+        let source = AudioSource { repeat: false, ..source.clone() };
+        let transport = crate::model::Transport { tempo, ..Default::default() };
+        let tempo = TempoMap::from_transport(&transport);
+        let place = |beat: f64| if beat > 0.0 { u64::MAX } else { 0 };
+        let range = (0.0, out.length);
+        out.audio = schedule_audio(&source, assets, range, place, &tempo, sample_rate).pop();
         return out;
     }
     // Run the clip through the normal scheduler as a one-clip project whose frames are ticks, so
@@ -508,9 +544,9 @@ impl ScheduledEvents {
             for clip in &track.clips {
                 // 音频片段：接素材、定绝对帧。素材缺失 → 整段静音（跳过）。
                 if let Some(source) = &clip.audio {
-                    let range = (to_frame(clip.start), to_frame(clip.start + clip.length));
-                    let tempo = map.tempo_at(clip.start);
-                    audio_clips.extend(schedule_audio(source, assets, range, tempo, sample_rate));
+                    let range = (clip.start, clip.start + clip.length);
+                    let clips = schedule_audio(source, assets, range, to_frame, &map, sample_rate);
+                    audio_clips.extend(clips);
                     continue;
                 }
                 // 片段是**裁剪窗口**：起点落在方框外的音符不发声，越过方框尾端的在尾端截断。

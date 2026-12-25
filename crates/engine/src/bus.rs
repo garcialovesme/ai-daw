@@ -663,7 +663,7 @@ impl Engine {
                     actor: actor.clone(),
                     track: *track,
                     clip: *clip,
-                    audio: audio.clone(),
+                    audio: audio.clone().map(|source| source.normalize()),
                 }]
             }
             Command::SetClipRate {
@@ -809,7 +809,7 @@ impl Engine {
                     length: crate::model::Clip::normalize_length(*length),
                 }]
             }
-            Command::SplitClip { track, clip, beat } => {
+            Command::SplitClip { track, clip, beat, at_frame } => {
                 let Some(existing) = self
                     .project
                     .track(*track)
@@ -862,30 +862,36 @@ impl Engine {
                     if window < 2 {
                         return vec![];
                     }
-                    let map = TempoMap::from_transport(&self.project.transport);
-                    let span = map.beats_to_seconds(start + len) - map.beats_to_seconds(start);
-                    let frac = if span > 0.0 {
-                        (map.beats_to_seconds(at) - map.beats_to_seconds(start)) / span
-                    } else {
-                        0.5
+                    let end = src.offset_frames + window;
+                    let loop_frame = src.loop_frame.filter(|f| *f < end).unwrap_or(src.offset_frames);
+                    let frame = at_frame.unwrap_or_else(|| {
+                        let map = TempoMap::from_transport(&self.project.transport);
+                        // A warped clip runs along with the beats, any other with the clock.
+                        let time = |beat: f64| match src.warp_bpm {
+                            Some(_) => beat,
+                            None => map.beats_to_seconds(beat),
+                        };
+                        let span = time(start + len) - time(start);
+                        let part = if span > 0.0 { (time(at) - time(start)) / span } else { 0.5 };
+                        src.offset_frames + (window as f64 * part.clamp(0.0, 1.0)).round() as u64
+                    });
+                    // Where it repeats, the end of the clip cuts it off instead.
+                    let left = match src.repeat {
+                        true => window,
+                        false => frame.saturating_sub(src.offset_frames).clamp(1, window - 1),
                     };
-                    let left_frames = ((window as f64) * frac.clamp(0.0, 1.0)).round() as u64;
-                    let left_frames = left_frames.clamp(1, window - 1);
+                    let from = frame.clamp(src.offset_frames.min(loop_frame), end - 1);
                     left_audio = Some(crate::model::AudioSource {
-                        path: src.path.clone(),
-                        offset_frames: src.offset_frames,
-                        frames: Some(left_frames),
-                        rate: src.rate,
-                        pitch_semitones: src.pitch_semitones,
-                        warp_bpm: None,
+                        frames: Some(left),
+                        fade_out: 0.0,
+                        ..src.clone()
                     });
                     right_audio = Some(crate::model::AudioSource {
-                        path: src.path.clone(),
-                        offset_frames: src.offset_frames + left_frames,
-                        frames: Some(window - left_frames),
-                        rate: src.rate,
-                        pitch_semitones: src.pitch_semitones,
-                        warp_bpm: None,
+                        offset_frames: from,
+                        frames: Some(end - from),
+                        loop_frame: src.repeat.then_some(loop_frame),
+                        fade_in: 0.0,
+                        ..src.clone()
                     });
                 }
 
@@ -2185,7 +2191,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 },
             },
             Actor::Human,
@@ -2249,7 +2255,7 @@ mod tests {
                     frames: None,
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 }),
             },
             Actor::Human,
@@ -3680,6 +3686,7 @@ mod tests {
                 track,
                 clip,
                 beat: 2.0,
+                at_frame: None,
             },
             Actor::Human,
         );
@@ -3727,7 +3734,7 @@ mod tests {
                     frames: Some(800),
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 },
             },
             Actor::Human,
@@ -3742,6 +3749,7 @@ mod tests {
                 track,
                 clip,
                 beat: 2.0,
+                at_frame: None,
             },
             Actor::Human,
         );
@@ -3779,7 +3787,7 @@ mod tests {
         };
         for beat in [2.0, 1.0, 4.0, 9.0, f64::NAN] {
             assert!(e
-                .execute(Command::SplitClip { track, clip, beat }, Actor::Human)
+                .execute(Command::SplitClip { track, clip, beat, at_frame: None }, Actor::Human)
                 .is_empty());
         }
         assert_eq!(e.project().track(track).unwrap().clips.len(), 1);
@@ -3928,7 +3936,7 @@ mod tests {
                     frames: Some(800),
                     rate: 1.0,
                     pitch_semitones: 0.0,
-                    warp_bpm: None,
+                    ..Default::default()
                 },
                 at: Some(1),
             },

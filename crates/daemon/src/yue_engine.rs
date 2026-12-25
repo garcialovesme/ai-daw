@@ -242,7 +242,7 @@ pub fn ai_yue_import_audio(
         frames: None,
         rate: 1.0,
         pitch_semitones: 0.0,
-        warp_bpm: None,
+        ..Default::default()
     };
     crate::commands::run_agent_all(
         &app,
@@ -2243,7 +2243,7 @@ fn collect(
             frames: extension.as_ref().map(|_| window_frames),
             rate: 1.0,
             pitch_semitones: 0.0,
-            warp_bpm: None,
+            ..Default::default()
         };
 
         // 续写要给「接在哪」找一个锚点；不是续写 / 找不到锚点就是 `None`，走新建轨道。

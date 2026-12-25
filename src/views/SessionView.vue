@@ -129,7 +129,7 @@ function isCursor(track: number, scene: number): boolean {
 
 function openEditor(slot: SessionSlot): void {
   selection.selectClip(slot.track, slot.clip.id);
-  if (slot.clip.audio) layout.openTab("inspector");
+  if (slot.clip.audio) layout.openClip();
   else void router.push("/edit");
 }
 

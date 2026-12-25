@@ -71,6 +71,7 @@ import type {
   MeterSnapshot,
   MixerState,
   SampleFolder,
+  SampleAnalysis,
   SessionCommand,
   ModelProgress,
   ModelSourcePreference,
@@ -1192,6 +1193,18 @@ export function audioWaveform(
   if (mockEnabled())
     return Promise.resolve(mockApi.audioWaveform(path, buckets, offsetFrames, frames));
   return invoke<WaveformSlice>("audio_waveform", { path, buckets, offsetFrames, frames });
+}
+
+/** Find the hits in an audio file and work out its tempo. */
+export function analyzeSample(path: string): Promise<SampleAnalysis> {
+  if (mockEnabled()) return Promise.resolve(mockApi.analyzeSample());
+  return invoke<SampleAnalysis>("analyze_sample", { path });
+}
+
+/** Cut a clip on each of the beats, as one edit. */
+export function sliceClip(track: number, clip: number, beats: number[]): Promise<Project> {
+  if (mockEnabled()) return Promise.resolve(mockApi.sliceClip(track, clip, beats));
+  return invoke<Project>("slice_clip", { track, clip, beats });
 }
 
 /** 片段可展开的范围（拍）：方框起点不能早于 `min_start`，末尾不能晚于 `max_end`。 */

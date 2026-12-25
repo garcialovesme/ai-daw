@@ -1571,9 +1571,8 @@ watch(
 function onClipDoubleClick(track: Track, clip: Clip): void {
   cancelOpenInspector();
   selection.selectClip(track.id, clip.id);
-  // 钢琴卷帘只认 MIDI：音频片段双击不进编辑视图（音频编辑器留后续）。
-  if (clip.audio) return;
-  void router.push("/edit");
+  if (clip.audio) layout.openClip();
+  else void router.push("/edit");
 }
 
 /** 粘贴：`beat` 省略时副本落在该轨道最后一个片段之后（右键菜单则落在指针处）。 */
@@ -1920,9 +1919,7 @@ onUnmounted(() => {
               <ClipWaveform
                 v-if="clip.audio"
                 class="clip-wave"
-                :path="clip.audio.path"
-                :offset-frames="clip.audio.offset_frames"
-                :rate="clip.audio.rate ?? 1"
+                :source="clip.audio"
                 :source-start="waveAnchor(clip)"
                 :view-start="effStart(clip)"
                 :view-length="effLength(clip)"

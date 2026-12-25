@@ -75,6 +75,7 @@ import type {
   MeterSnapshot,
   SampleEntry,
   SampleFolder,
+  SampleAnalysis,
   SessionCommand,
   MpeConfig,
   MidiEventAt,
@@ -2181,6 +2182,14 @@ export const mockApi = {
         } else if ("AddMidiClip" in command) {
           const { track: trackId, start, length, notes } = command.AddMidiClip;
           track(trackId)?.clips.push({ id: nextClipId++, start, length, notes: clone(notes) });
+        } else if ("SetClipAudio" in command) {
+          const { track: trackId, clip: clipId, audio } = command.SetClipAudio;
+          const changed = clip(trackId, clipId);
+          if (changed) changed.audio = clone(audio);
+        } else if ("ResizeClip" in command) {
+          const { track: trackId, clip: clipId, length } = command.ResizeClip;
+          const changed = clip(trackId, clipId);
+          if (changed) changed.length = length;
         } else {
           const { track: trackId, start, length, source } = command.AddAudioClip;
           track(trackId)?.clips.push({ id: nextClipId++, start, length, notes: [], audio: clone(source) });
@@ -3635,6 +3644,19 @@ export const mockApi = {
       frames: frames ?? 48000 * 4,
       offset_frames: offsetFrames ?? 0,
     };
+  },
+
+  analyzeSample: (): SampleAnalysis => ({
+    frames: 192_000,
+    sample_rate: 48_000,
+    transients: Array.from({ length: 8 }, (_, i) => i * 24_000),
+    bpm: 120,
+    beats: 8,
+  }),
+
+  sliceClip: (trackId: number, clipId: number, beats: number[]): Project => {
+    for (const beat of [...beats].sort((a, b) => b - a)) mockApi.splitClip(trackId, clipId, beat);
+    return clone(state);
   },
 
   // 预览环境不夹取（素材长度未知）：给一个宽松范围。

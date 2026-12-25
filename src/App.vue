@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ExclamationTriangleIcon, ArrowPathIcon } from "@heroicons/vue/24/outline";
 import AppShell from "@/components/layout/AppShell.vue";
 import BrowserPanel from "@/components/workspace/browser/BrowserPanel.vue";
-import DeviceChain from "@/components/workspace/devices/DeviceChain.vue";
+import BottomPanel from "@/components/workspace/BottomPanel.vue";
 import TrackHeaderList from "@/components/workspace/TrackHeaderList.vue";
 import RightPanel from "@/components/workspace/RightPanel.vue";
 import PanelResizer from "@/components/workspace/PanelResizer.vue";
@@ -587,6 +587,11 @@ function onKey(e: KeyboardEvent): void {
     layout.showDevices = !layout.showDevices;
     return;
   }
+  if (!mod && !e.altKey && e.shiftKey && e.key === "Tab" && layout.showDevices && route.meta.devices && document.activeElement === document.body) {
+    e.preventDefault();
+    layout.bottomView = layout.bottomView === "clip" ? "devices" : "clip";
+    return;
+  }
   // 切换音轨栏（与顶栏/音轨栏里的按钮同一个动作）。
   if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
@@ -849,7 +854,7 @@ onUnmounted(() => {
     </div>
 
     <template #devices>
-      <DeviceChain v-if="layout.showDevices && loaded && route.meta.devices" />
+      <BottomPanel v-if="layout.showDevices && loaded && route.meta.devices" />
     </template>
 
     <!-- 右：标签页面板（全高） -->

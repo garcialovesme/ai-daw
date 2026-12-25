@@ -149,11 +149,10 @@ onUnmounted(letGo);
 
 <style scoped>
 .devices {
-  flex: 0 0 186px;
+  flex: 1;
+  height: 186px;
   display: flex;
   min-width: 0;
-  border-top: 1px solid rgb(var(--md-outline-variant) / 0.5);
-  background-color: var(--app-card);
 }
 .owner {
   flex: 0 0 22px;

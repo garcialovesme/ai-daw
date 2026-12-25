@@ -121,6 +121,38 @@ export interface AudioSource {
   pitch_semitones?: number;
   /** Tempo of the material (BPM). When set, the clip follows the project tempo. */
   warp_bpm?: number;
+  /** Points of the material pinned to beats, in order. Without any, frame 0 is beat 0. */
+  markers?: WarpMarker[];
+  /** How the material is stretched; `tones` if missing. */
+  warp_mode?: WarpMode;
+  gain_db?: number;
+  /** Played backwards. Frames are then counted from the end of the file. */
+  reverse?: boolean;
+  /** Start over when the material ends, up to the end of the clip (timeline only). */
+  repeat?: boolean;
+  /** Frame from which repetitions play, if not from `offset_frames`. */
+  loop_frame?: number;
+  /** Seconds. */
+  fade_in?: number;
+  fade_out?: number;
+}
+
+export interface WarpMarker {
+  frame: number;
+  beat: number;
+}
+
+export type WarpMode = "beats" | "tones" | "texture" | "re_pitch" | "complex";
+
+/** Hits and tempo of an audio file. */
+export interface SampleAnalysis {
+  frames: number;
+  sample_rate: number;
+  /** Frames at which something is struck. */
+  transients: number[];
+  bpm: number | null;
+  /** Length in beats, if the file is a loop. */
+  beats: number | null;
 }
 
 /** 片段：MIDI（`notes`）或音频（`audio`）。 */
@@ -405,7 +437,9 @@ export type SessionCommand =
   | { SetLaunchQuantize: LaunchQuantize }
   | { SetClipWarp: { track: number; clip: number; bpm: number | null } }
   | { AddMidiClip: { track: number; start: number; length: number; notes: Note[] } }
-  | { AddAudioClip: { track: number; start: number; length: number; source: AudioSource } };
+  | { AddAudioClip: { track: number; start: number; length: number; source: AudioSource } }
+  | { SetClipAudio: { track: number; clip: number; audio: AudioSource } }
+  | { ResizeClip: { track: number; clip: number; length: number } };
 
 /** 音符级标签：装饰音 / 奏法。 */
 export interface NoteTag {

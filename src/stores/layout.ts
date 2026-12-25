@@ -107,6 +107,7 @@ interface Persisted {
   browserWidth: number;
   /** The device chain of the selected track along the bottom. */
   showDevices: boolean;
+  clipPanelHeight: number;
   tabs: PaneId[];
   activeTab: PaneId;
   tool: Tool;
@@ -264,6 +265,9 @@ export const useLayoutStore = defineStore("layout", () => {
   const showBrowser = ref(saved.showBrowser ?? true);
   const browserWidth = ref(saved.browserWidth ?? 230);
   const showDevices = ref(saved.showDevices ?? true);
+  /** What the bottom shows while an audio clip is selected. */
+  const bottomView = ref<"clip" | "devices">("devices");
+  const clipPanelHeight = ref(saved.clipPanelHeight ?? 236);
   const trackWidth = ref(saved.trackWidth ?? 220);
   // 榛樿缁欏涓€鐐癸細澶嶆潅鎻掍欢锛堝ぇ閲忓弬鏁?/ 灏嗘潵鐨勫師鐢熺晫闈級闇€瑕佸湴鏂广€?
   const inspectorWidth = ref(saved.inspectorWidth ?? 380);
@@ -362,6 +366,7 @@ export const useLayoutStore = defineStore("layout", () => {
       showBrowser,
       browserWidth,
       showDevices,
+      clipPanelHeight,
       tabs,
       activeTab,
       tool,
@@ -390,6 +395,7 @@ export const useLayoutStore = defineStore("layout", () => {
           showBrowser: showBrowser.value,
           browserWidth: browserWidth.value,
           showDevices: showDevices.value,
+          clipPanelHeight: clipPanelHeight.value,
           tabs: tabs.value,
           activeTab: activeTab.value,
           tool: tool.value,
@@ -484,6 +490,16 @@ export const useLayoutStore = defineStore("layout", () => {
     inspectorWidth.value = clampInspectorWidth(inspectorWidth.value);
   }
 
+  function resizeClipPanel(delta: number): void {
+    clipPanelHeight.value = Math.min(520, Math.max(190, Math.round(clipPanelHeight.value + delta)));
+  }
+
+  /** Show the selected audio clip along the bottom. */
+  function openClip(): void {
+    showDevices.value = true;
+    bottomView.value = "clip";
+  }
+
   function resizeBrowser(delta: number): void {
     browserWidth.value = Math.min(420, Math.max(170, Math.round(browserWidth.value + delta)));
   }
@@ -545,6 +561,10 @@ export const useLayoutStore = defineStore("layout", () => {
     showBrowser,
     browserWidth,
     showDevices,
+    bottomView,
+    clipPanelHeight,
+    resizeClipPanel,
+    openClip,
     resizeBrowser,
     tabs,
     activeTab,

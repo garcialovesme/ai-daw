@@ -331,6 +331,11 @@ export const useProjectStore = defineStore("project", () => {
     return edit(() => api.splitClip(track, clip, beat));
   }
 
+  /** Cut a clip on each of the beats, as one edit. */
+  function sliceClip(track: number, clip: number, beats: number[]): Promise<void> {
+    return edit(() => api.sliceClip(track, clip, beats));
+  }
+
   /**
    * 套用一次录音返回的工程快照。
    *
@@ -746,6 +751,7 @@ export const useProjectStore = defineStore("project", () => {
     setClipRate,
     trimClip,
     splitClip,
+    sliceClip,
     applyRecorded,
     addNote,
     setNote,

@@ -29,11 +29,17 @@ export function hasTextSelection(): boolean {
   return selection.toString().trim().length > 0;
 }
 
+/** The focused element handles this key itself: it lists it in `data-keys`. */
+function ownsKey(e: KeyboardEvent): boolean {
+  const keys = e.target instanceof HTMLElement ? e.target.dataset.keys : undefined;
+  return keys !== undefined && keys.split(" ").includes(e.key);
+}
+
 /**
  * 这个键盘事件是否该交给浏览器处理（不当作 DAW 快捷键）。
  *
  * 所有 `window` 级的 keydown 处理器都该先过这一关。
  */
 export function shouldDeferToBrowser(e: KeyboardEvent): boolean {
-  return isEditableTarget(e.target) || hasTextSelection();
+  return isEditableTarget(e.target) || ownsKey(e) || hasTextSelection();
 }

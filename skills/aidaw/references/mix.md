@@ -9,6 +9,7 @@
 | `set_mute` | `track`,`on` | 静音。 |
 | `set_solo` | `track`,`on` | 独奏（自动保留独奏轨的上游馈入与下游 `output`/`sends` 总线）。 |
 | `set_track_output` | `track`,`output?` | **子混音路由**：把轨道输出改送另一条总线轨 `output`（支持嵌套编组，自动拒环）；`null` 退回直接送 Master。 |
+| `set_track_routing` | `track`,`input?`,`input_track?`,`tap?`,`monitor?`,`armed?`,`midi_to?`,`midi_to_input?`,`sends_only?`,`kind?` | 轨道的输入 / 输出路由，见下文「轨道间路由」。省略 = 不变；会形成环路时拒绝。 |
 | `set_pan_law` | `pan_law` | **工程声像律**：`"linear"`（默认） / `"equal_power_3db"` / `"equal_power_45db"` / `"equal_power_0db"`。 |
 | `set_master_gain` | `gain_db` | 总输出增益。 |
 | `set_sends` | `track`,`sends` | 发送列表（**整体替换**）：`[{"target":<轨道 id>,"gain_db":<dB>,"mode?":"post"|"pre","mute?":<bool>}]`。 |
@@ -17,7 +18,6 @@
 | `preview_track_mix` | `track`,`gain_db?`,`pan?`,`mute?`,`solo?` | **实时预听**一轨的混音值：不写工程、不进撤销（与界面拖动推子一致）。要让改动落地仍用 `set_gain` 等。 |
 
 **要点**
-- **轨道间路由**：`set_track_routing` 让一条轨道取另一条的音频或 MIDI（`input="track"`、`input_track`、`tap`，要听到需 `monitor="in"`），或把音符送去别的轨道的乐器（`midi_to`）。
 - **子混音编组 vs 发送**：`set_track_output(track, bus_id)` 是**主输出改道**（干湿全进 Drum/Vocal/Mix Bus）；`set_sends` 是**额外并联复制**（混响/延迟发送，支持 `"pre"` 推子前取点与 `mute` 开关）。
 - **自动延迟补偿（PDC）**：播放器按 DAG 路由图逐路累加内置限幅器及 VST3/CLAP/AU 插件自报的 `latency_samples()`，自动对较早到达的并联支路、send 支路与侧链键插入对齐延迟，保持相位不漂移。
 - **总线与独奏**：独奏一条轨道时，其上游馈入轨与下游 `output`/`sends` 总线都会自动保持发声；反馈环路由会被命令校验直接拒绝。
@@ -31,6 +31,26 @@
   （带 `automatable` 标记）。插件参数曲线与轨道混音参数一样逐块求值并覆盖静态值；目标不存在
   （乐器/效果器被删、下标越界）时该车道不生效。
 - 反馈环（互相发送）不会挂死：环上的发送被忽略。
+
+## 轨道间路由（`set_track_routing`）
+
+| 想要 | 怎么设 |
+| --- | --- |
+| 多条轨道弹同一个乐器 | 在**没有乐器**的轨道上 `midi_to=<乐器轨>` |
+| 一段 MIDI 同时驱动另一条轨道的乐器 | 在**那条**轨道上 `input="track", input_track=<来源>, monitor="in"` |
+| 听 / 处理另一条轨道的声音 | `kind="audio", input="track", input_track=<来源>, monitor="in"` |
+| 把另一条轨道录下来（冻结、打印效果） | 同上但 `monitor="off"`，再 `record_start` / `record_stop` |
+| 录下整个主输出 | `input="resampling"`，再录音（这条轨道自己的输出不会被录进去） |
+| 只走发送，不进主输出 | `sends_only=true` |
+
+- `tap`：`pre_fx`（效果器之前）/ `post_fx`（缺省，推子之前）/ `post_mixer`（推子之后）。前两种在来源静音时
+  仍然取得到信号，`post_mixer` 取不到——想「只听处理过的那份」就静音来源、用 `post_fx`。
+- `monitor`：`in` = 一直听输入，**这条轨道自己的片段会静音**；`auto` = 录音预备且没有片段在放时才听输入；
+  `off` = 只听片段。MIDI 轨缺省 `auto`，音频轨缺省 `off`。
+- 有乐器的轨道恒为 MIDI 轨；`kind` 只对空轨道有意义。
+- `midi_to_input=true` 把音符送进目标轨道的**输入**（受它的 `monitor` 控制，也能录下来），缺省直接送给乐器。
+- **限制**：`monitor="in"` 配外部输入（麦克风 / 吉他）**不会**实时放出声音，只能录；
+  `set_track_output` 送进来的音频总能听到，不受目标轨道 `monitor` 影响。
 
 ## MIDI CC 自动化（`cc:<编号>`）
 

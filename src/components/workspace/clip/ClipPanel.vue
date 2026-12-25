@@ -237,8 +237,8 @@ function quantize(grid: number): void {
   const curve = warpCurve(source.value, sampleRate.value);
   if (!curve) return;
   const frames = playedHits();
-  const markers = quantizedMarkers(frames, curve, grid, sampleRate.value);
-  if (markers.length < 2) return layout.notify(i18n.t("clip.noHits"));
+  const markers = quantizedMarkers(frames, endOf(source.value), curve, grid, sampleRate.value);
+  if (markers.length < 3) return layout.notify(i18n.t("clip.noHits"));
   const { warp_bpm: tempoAfter } = source.value;
   void edit(withMarkers(source.value, markers, tempoAfter!, total.value, sampleRate.value));
 }

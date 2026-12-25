@@ -5,7 +5,7 @@
 
 | 工具 | 参数 | 说明 |
 | --- | --- | --- |
-| `get_project_overview` | — | **轻量概览**：轨道 id / 名字 / 分工 / 乐器（id 与名称）/ 效果链 / 混音、每个片段的 id / 位置 / 音符数、速度拍号与总长、段落表。不含音符。了解现状先调它。 |
+| `get_project_overview` | — | **轻量概览**：轨道 id / 名字 / 分工 / 乐器（id 与名称）/ 效果链 / 混音、每个片段的 id / 位置 / 音符数、速度拍号与总长、段落表、轨道路由（`routing`）、Session 格子（`session`）。不含音符。了解现状先调它。 |
 | `get_project` | — | 返回工程 JSON（`name` / `transport` / `tracks` / `master`，可能含 `harmony` / `sections` / `note_tags`）——**音符是全量的**；插件二进制状态只给 `state_bytes`。 |
 | `get_project_path` | — | 当前工程的 `path` 与 `dirty`（是否有未保存改动）。保存前先看它。 |
 | `get_clip_notes` | `track`,`clip`,`offset?`,`limit?`,`range?` | 按页读一个片段的音符；缺省前 200 个、上限 1000，返回 `notes` / `tags` / `truncated` / `next_offset`。大工程核对音符用它。 |

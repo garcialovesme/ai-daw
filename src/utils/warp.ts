@@ -175,9 +175,13 @@ export function withTempo(source: AudioSource, bpm: number): AudioSource {
   };
 }
 
-/** Pins every hit to the nearest multiple of `grid` beats. */
+/**
+ * Pins every hit to the nearest multiple of `grid` beats, and `end`, where the clip stops, to the
+ * beat it is on: a loop keeps its length even if its last hits move.
+ */
 export function quantizedMarkers(
   hits: number[],
+  end: number,
   warp: Curve,
   grid: number,
   sampleRate: number,
@@ -200,6 +204,13 @@ export function quantizedMarkers(
     }
     markers.push({ frame, beat });
   }
+  const last = { frame: end, beat: warp.at(end) };
+  const tooClose = (m: WarpMarker): boolean => {
+    const speed = (last.beat - m.beat) / (last.beat - warp.at(m.frame));
+    return !(speed >= 1 / 8 && speed <= 8) || end - m.frame < sampleRate * 0.01;
+  };
+  while (markers.length > 0 && tooClose(markers.at(-1)!)) markers.pop();
+  if (markers.length > 0) markers.push(last);
   return markers;
 }
 

@@ -24,3 +24,5 @@
   `set_track_meta(track, pitch_bend_range=<半音>, …)` 改（0.01–24）。
 - 需要一条「总线」时，直接 `add_track` 出一条空轨，再把别的轨道 `set_sends` 指向它（见 `mix.md`）。
 - 乐器缺失（本机没有该插件）时该轨静音，但工程与界面照常。
+- 轨道的输入 / 输出（从别的轨道取音频或 MIDI、监听、录音预备）用 `set_track_routing`，见 `mix.md`。
+- 乐器 id 写成 `sampler:<文件路径>` 就是采样器，等同 `load_sampler`，见 `sampling.md`。

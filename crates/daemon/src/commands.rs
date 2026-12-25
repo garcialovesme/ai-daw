@@ -2819,10 +2819,14 @@ pub fn session_launch(
     state: State<'_, Arc<AppState>>,
     items: Vec<(u64, Option<u64>)>,
 ) -> Result<(), String> {
+    session_launch_impl(&state, &items)
+}
+
+pub fn session_launch_impl(state: &AppState, items: &[(u64, Option<u64>)]) -> Result<(), String> {
     let quantize = state.engine.lock().unwrap().project().session.quantize;
     for (track, clip) in items {
         state.audio.send(TransportCommand::LaunchStage {
-            track: TrackId(track),
+            track: TrackId(*track),
             clip: clip.map(ClipId),
         })?;
     }
@@ -2835,6 +2839,10 @@ pub fn session_back_to_arrangement(
     state: State<'_, Arc<AppState>>,
     track: Option<u64>,
 ) -> Result<(), String> {
+    session_back_to_arrangement_impl(&state, track)
+}
+
+pub fn session_back_to_arrangement_impl(state: &AppState, track: Option<u64>) -> Result<(), String> {
     state.audio.send(TransportCommand::BackToArrangement { track: track.map(TrackId) })
 }
 
@@ -2856,18 +2864,30 @@ pub async fn session_add_audio_impl(
     scene: usize,
     path: String,
 ) -> Result<Project, String> {
+    // Decoding takes a while; afterwards the file is in memory.
     let assets = Arc::clone(&state.assets);
     let file = path.clone();
-    let audio = crate::tauri_api::async_runtime::spawn_blocking(move || assets.load(&file))
+    crate::tauri_api::async_runtime::spawn_blocking(move || assets.load(&file).map(|_| ()))
         .await
         .map_err(|e| e.to_string())??;
+    let slot = audio_slot(state, &path)?;
+    let command = Command::SetSlot { track: TrackId(track), scene, slot: Some(slot) };
+    Ok(run_one(state, command))
+}
+
+/// What goes into a slot for the file at `path`.
+pub(crate) fn audio_slot(
+    state: &AppState,
+    path: &str,
+) -> Result<ai_daw_engine::model::SlotContent, String> {
+    let audio = state.assets.load(path)?;
     let seconds = audio.frames() as f64 / audio.sample_rate;
     if !(seconds.is_finite() && seconds > 0.0) {
         return Err(format!("no audio in {path}"));
     }
     let tempo = state.engine.lock().unwrap().project().transport.tempo;
-    let (source, beats) = crate::samples::source_for(&path, &audio, tempo);
-    let name = std::path::Path::new(&path)
+    let (source, beats) = crate::samples::source_for(path, &audio, tempo);
+    let name = std::path::Path::new(path)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -2878,9 +2898,7 @@ pub async fn session_add_audio_impl(
         notes: vec![],
         audio: Some(source),
     };
-    let slot = ai_daw_engine::model::SlotContent { clip, name, looped: beats.is_some() };
-    let command = Command::SetSlot { track: TrackId(track), scene, slot: Some(slot) };
-    Ok(run_one(state, command))
+    Ok(ai_daw_engine::model::SlotContent { clip, name, looped: beats.is_some() })
 }
 
 /// 开始播放。
@@ -3851,18 +3869,27 @@ pub async fn load_sampler(
 ) -> Result<Project, String> {
     let state = state.inner().clone();
     crate::tauri_api::async_runtime::spawn_blocking(move || {
-        let track = TrackId(track);
-        let audio = state.assets.load(&path)?;
-        let tempo = state.engine.lock().unwrap().project().transport.tempo;
-        let instrument = crate::samples::sampler_for(&path, &audio, tempo);
-        let mut commands =
-            vec![Command::SetTrackInstrument { track, plugin_id: instrument.plugin_id }];
-        let params = instrument.params.into_iter();
-        commands.extend(params.map(|(param, value)| Command::SetParam { track, param, value }));
-        Ok(run_daemon(&state, Actor::Human, commands).0)
+        load_sampler_as(&state, Actor::Human, track, &path)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn load_sampler_as(
+    state: &AppState,
+    actor: Actor,
+    track: u64,
+    path: &str,
+) -> Result<Project, String> {
+    let track = TrackId(track);
+    let audio = state.assets.load(path)?;
+    let tempo = state.engine.lock().unwrap().project().transport.tempo;
+    let instrument = crate::samples::sampler_for(path, &audio, tempo);
+    let mut commands =
+        vec![Command::SetTrackInstrument { track, plugin_id: instrument.plugin_id }];
+    let params = instrument.params.into_iter();
+    commands.extend(params.map(|(param, value)| Command::SetParam { track, param, value }));
+    Ok(run_daemon(state, actor, commands).0)
 }
 
 /// Turn an audio clip into a new track: a sampler with one slice per key and the notes that play
@@ -3881,7 +3908,7 @@ pub async fn clip_to_sampler(
     .map_err(|e| e.to_string())?
 }
 
-fn clip_to_sampler_as(
+pub(crate) fn clip_to_sampler_as(
     state: &AppState,
     actor: Actor,
     track: TrackId,

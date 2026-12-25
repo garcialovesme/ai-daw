@@ -74,8 +74,9 @@
 `workflow.md` 的「开工前：能力预检与路线选择」。
 
 **要点**
-- 片段的拍长按素材**自然时长**换算（导入时不变调）；之后拖宽窄或改速度会按比例重采样（**变调**）。
+- 片段的拍长按素材**自然时长**换算，按原速播放；要跟随工程速度用 `set_clip_audio(warp=true)`（见 `sampling.md`）。
 - 素材缺失/损坏时该片段静音，不影响整曲。
+- **录别的轨道而不是麦克风**：先 `set_track_routing(input="track" / "resampling")`，再 `record_start`；取 MIDI 时录成 MIDI 片段（见 `mix.md`）。
 - 录完不调用 `record_stop` 不会产生片段；录音期间输入设备被占用，结束时（或不录了）可 `set_input_device` 不传参数释放。
 - `transcribe_audio` / `enhance_audio` 处理的是该轨道**第一段音频**，结果都插在源轨下面，原轨不动，便于 A/B。
 - `separate_stems` 的结果是四条新的**音频轨**（源轨不动，便于 A/B 对比）；四条轨一次撤销即可整体回退。

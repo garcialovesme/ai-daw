@@ -42,7 +42,7 @@ use ai_daw_engine::tempo::TempoMap;
 use ai_daw_engine::transport::TransportCommand;
 use ai_daw_plugin_api::{MidiEvent, ParamId, PluginKind, ProcessContext, TimedMidiEvent};
 
-use crate::commands;
+use crate::{clip_tools, commands};
 use crate::cue_sheet;
 use crate::factory_presets;
 use crate::plugin_info;
@@ -967,7 +967,7 @@ pub(crate) struct SetAutomationArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(crate) struct HelpArgs {
-    /// 能力域：`project` / `track` / `clip` / `note` / `composition` / `mix` / `audio` / `transport` /
+    /// 能力域：`project` / `track` / `clip` / `note` / `composition` / `mix` / `audio` / `session` / `sampling` / `transport` /
     /// `analysis` / `plugin` / `sound-design` / `sound-memory` / `clap-plugin-dev` / `theory` / `rhythm` / `genres` / `workflow` / `film` / `expression` / `extensions`；留空返回索引。
     #[serde(default)]
     topic: Option<String>,
@@ -1000,6 +1000,14 @@ pub(crate) const SKILL_DOCS: &[(&str, &str)] = &[
         include_str!("../../../skills/aidaw/references/composition.md"),
     ),
     ("mix", include_str!("../../../skills/aidaw/references/mix.md")),
+    (
+        "session",
+        include_str!("../../../skills/aidaw/references/session.md"),
+    ),
+    (
+        "sampling",
+        include_str!("../../../skills/aidaw/references/sampling.md"),
+    ),
     (
         "audio",
         include_str!("../../../skills/aidaw/references/audio.md"),
@@ -2530,7 +2538,7 @@ pub(crate) mod tools {
     /// 工具返回值统一是一段结构化 JSON 文本（字符串错误版）。
     ///
     /// 用**紧凑格式**：工具结果会直接进模型上下文，缩进只是白白多花 token。
-    fn json_s<T: serde::Serialize>(value: &T) -> Result<String, String> {
+    pub(crate) fn json_s<T: serde::Serialize>(value: &T) -> Result<String, String> {
         serde_json::to_string(value).map_err(|e| format!("序列化失败：{e}"))
     }
 
@@ -2585,7 +2593,7 @@ pub(crate) mod tools {
         }
     }
 
-    fn track_or_err<'a>(project: &'a Project, track: u64) -> Result<&'a Track, String> {
+    pub(crate) fn track_or_err<'a>(project: &'a Project, track: u64) -> Result<&'a Track, String> {
         project
             .track(TrackId(track))
             .ok_or_else(|| missing_track(project, track))
@@ -2843,6 +2851,7 @@ pub(crate) mod tools {
                 "clips": clip_count,
                 "notes": note_count,
             },
+            "session": clip_tools::session_overview(project),
             "master": {
                 "gain_db": project.master.gain_db,
                 "pan": project.master.pan,
@@ -4124,6 +4133,11 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             );
             return Ok(format!("轨道 {} 的乐器已卸载", args.track));
         }
+        if let Some(path) = args.plugin_id.trim().strip_prefix("sampler:") {
+            let state = app.state::<Arc<AppState>>();
+            commands::load_sampler_as(&state, actor.clone(), args.track, path)?;
+            return Ok(format!("轨道 {} 的乐器已设为采样器：{path}", args.track));
+        }
         // 名字也认（`JC303` / `Ultramaster KR-106`）：模型把名字当 id 传是常态。
         let entries = catalog_entries(app);
         let entry = plugin_info::resolve(&entries, &args.plugin_id)?;
@@ -5126,12 +5140,10 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
     const MAX_BATCH_NOTES: usize = 5000;
 
     /// 片段摘要：批量工具统一返回这个形状（音符多时只给前 32 个）。
-    fn clip_summary(project: &Project, track: u64, clip: u64) -> Result<serde_json::Value, String> {
+    pub(crate) fn clip_summary(project: &Project, track: u64, clip: u64) -> Result<serde_json::Value, String> {
         let t = track_or_err(project, track)?;
-        let c = t
-            .clips
-            .iter()
-            .find(|c| c.id == ClipId(clip))
+        let c = project
+            .clip(TrackId(track), ClipId(clip))
             .ok_or_else(|| missing_clip(t, clip))?;
         let preview = &c.notes[..c.notes.len().min(32)];
         Ok(serde_json::json!({
@@ -5140,6 +5152,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             "start": c.start,
             "length": c.length,
             "audio": c.audio.is_some(),
+            "source": c.audio,
             "note_count": c.notes.len(),
             "notes": preview,
             "notes_truncated": c.notes.len() > preview.len(),
@@ -5155,21 +5168,14 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             .unwrap()
             .project()
             .clone();
-        let t = track_or_err(&project, track)?;
-        let c = t
-            .clips
-            .iter()
-            .find(|c| c.id == ClipId(clip))
-            .ok_or_else(|| missing_clip(t, clip))?;
-        Ok(c.notes.len())
+        Ok(clip_of(&project, track, clip)?.notes.len())
     }
 
     /// 取片段（不存在时报错，信息里带现有轨道 / 片段，便于代理自我纠正）。
-    fn clip_of(project: &Project, track: u64, clip: u64) -> Result<Clip, String> {
+    pub(crate) fn clip_of(project: &Project, track: u64, clip: u64) -> Result<Clip, String> {
         let t = track_or_err(project, track)?;
-        t.clips
-            .iter()
-            .find(|c| c.id == ClipId(clip))
+        project
+            .clip(TrackId(track), ClipId(clip))
             .cloned()
             .ok_or_else(|| missing_clip(t, clip))
     }
@@ -5303,12 +5309,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                 notes,
             },
         );
-        let t = track_or_err(&project, args.track)?;
-        let clip = t
-            .clips
-            .iter()
-            .find(|c| c.id == ClipId(args.clip))
-            .ok_or_else(|| missing_clip(t, args.clip))?;
+        let clip = clip_of(&project, args.track, args.clip)?;
         let added: Vec<u64> = clip.notes[before.min(clip.notes.len())..]
             .iter()
             .map(|n| n.id)
@@ -5698,12 +5699,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                 )
             }
         };
-        let t = track_or_err(&project, args.track)?;
-        let clip = t
-            .clips
-            .iter()
-            .find(|c| c.id == ClipId(args.clip))
-            .ok_or_else(|| missing_clip(t, args.clip))?;
+        let clip = &clip_of(&project, args.track, args.clip)?;
         let range = args.range.map(|r| r.to_range());
         // 先按「只报告」算一遍越界数量（fold 之后再算就算不出来了）。
         let preview = ai_daw_engine::compose::fit_to_range(clip, min, max, FitMode::Report, range);
@@ -6565,7 +6561,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
     }
 
     /// One of the fixed words of an enum of the project model.
-    fn parse_word<T: serde::de::DeserializeOwned>(
+    pub(crate) fn parse_word<T: serde::de::DeserializeOwned>(
         name: &str,
         word: Option<String>,
     ) -> Result<Option<T>, String> {
@@ -8472,6 +8468,7 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
                     "peak_r_dbfs": to_dbfs(v.peak_r),
                     "gr_db": v.gr_db,
                     "clipped": v.clipped,
+                    "session": meter.read_launch(slot),
                 })
             })
             .collect();
@@ -8614,6 +8611,19 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             tool_def!("split_clip", "在第 beat 拍切分片段（razor）：左半段沿用原 id，右半段是新片段。", SplitArgs),
             tool_def!("duplicate_clip", "复制片段：缺省贴在原片段之后，可换轨道。返回新片段摘要。", DuplicateClipArgs),
             tool_def!("merge_clips", "把同一轨道上的多个 **MIDI** 片段合并成一个（保留第一个的 id，跨度取并集）。音频片段不支持合并。", MergeClipsArgs),
+            // ---- 采样 / Session 视图 ----
+            tool_def!("analyze_sample", "只读：分析一个音频文件——时长、估计的 BPM、是否整拍循环（`loop_beats`）、敲击点（帧）。切片、warp 或装进采样器之前先看它。", clip_tools::SamplePathArgs),
+            tool_def!("set_clip_audio", "改音频片段的采样设置（一个撤销步，省略的字段不变）：跟随工程速度（`warp` / `warp_bpm` / `warp_mode`）、把敲击点量化到网格（`quantize`）、移调、增益、倒放、重复、淡入淡出、warp 标记。", clip_tools::ClipAudioArgs),
+            tool_def!("slice_clip", "把时间线上的片段一次切成多段（一个撤销步）：按敲击点（`at=\"hits\"`）、warp 标记（`at=\"markers\"`）、网格（`grid`）或给定的拍（`beats`）。", clip_tools::SliceClipArgs),
+            tool_def!("load_sampler", "把一个音频文件装进轨道的采样器：鼓循环自动按敲击点切片铺到琴键（从 MIDI 36 起），其余按音高演奏（原音在 MIDI 60）。参数用 `set_params` 调。", clip_tools::LoadSamplerArgs),
+            tool_def!("clip_to_sampler", "把音频片段变成一条新的采样器轨道：每个切片一个琴键（从 MIDI 36 起），外加照原样演奏它们的 MIDI 片段。原片段不动。", clip_tools::AudioClipRefArgs),
+            tool_def!("session_add_clip", "往 Session 视图的格子（轨道 × 场景）放一个片段：空 MIDI 片段、音频文件（`path`，循环会自动跟随速度），或复制已有片段（`from_clip`）。返回片段 id，音符与片段工具都能直接用它。", clip_tools::SessionAddClipArgs),
+            tool_def!("session_update_clip", "改 Session 格子里的片段：改名、是否循环、移到别的轨道 / 场景。删除用 `remove_clip`。", clip_tools::SessionUpdateClipArgs),
+            tool_def!("session_edit_scene", "编辑 Session 的场景（行）：`insert` / `duplicate` / `rename` / `remove`。返回整个格子的概览。", clip_tools::SessionSceneArgs),
+            tool_def!("session_set_quantize", "设置启动量化：片段等到每 `bars` 小节或每 `beats` 拍的网格才开始；都不给 = 立即。", clip_tools::SessionQuantizeArgs),
+            tool_def!("session_launch", "启动 / 停止 Session 片段：整个场景（`scene`）、指定轨道（`tracks`）或全部停止（`stop_all`）。没在播放时会同时开始播放。", clip_tools::SessionLaunchArgs),
+            tool_def!("session_back_to_arrangement", "让轨道放下 Session 片段、重新播放时间线内容（省略 `track` = 全部）。", clip_tools::SessionBackArgs),
+            tool_def!("session_to_arrangement", "把一个场景（或其中一条轨道）的片段复制到时间线的 `start` 拍；给 `length` 时循环片段会重复铺满。用它把 Session 的想法排成整首曲子。", clip_tools::SessionToArrangementArgs),
             // ---- 编曲分析（只读） ----
             tool_def!("get_track_note_stats", "只读：轨道的音域（最低/最高/平均音高）、每小节密度、平均力度、同音重叠数、小二度/小九度冲突数、片段外音符数。", TrackStatsArgs),
             tool_def!("analyze_track_overlap", "只读：多条轨道之间的同时发声时长、同音重叠、小二度/小九度冲突、音区差与分工冲突建议。", OverlapArgs),
@@ -8816,6 +8826,18 @@ pitch_range 是建议写作音域（MIDI 音高）；mono=true 是单音乐器�
             "split_clip" => split_clip(app, actor, parse_args(args)?),
             "duplicate_clip" => duplicate_clip(app, actor, parse_args(args)?),
             "merge_clips" => merge_clips(app, actor, parse_args(args)?),
+            "analyze_sample" => clip_tools::analyze_sample(&app.state::<Arc<AppState>>(), parse_args(args)?),
+            "set_clip_audio" => clip_tools::set_clip_audio(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "slice_clip" => clip_tools::slice_clip(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "load_sampler" => clip_tools::load_sampler(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "clip_to_sampler" => clip_tools::clip_to_sampler(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "session_add_clip" => clip_tools::session_add_clip(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "session_update_clip" => clip_tools::session_update_clip(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "session_edit_scene" => clip_tools::session_edit_scene(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "session_set_quantize" => clip_tools::session_set_quantize(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
+            "session_launch" => clip_tools::session_launch(&app.state::<Arc<AppState>>(), parse_args(args)?),
+            "session_back_to_arrangement" => clip_tools::session_back_to_arrangement(&app.state::<Arc<AppState>>(), parse_args(args)?),
+            "session_to_arrangement" => clip_tools::session_to_arrangement(&app.state::<Arc<AppState>>(), actor, parse_args(args)?),
             "get_track_note_stats" => track_note_stats(app, parse_args(args)?),
             "analyze_track_overlap" => analyze_track_overlap(app, parse_args(args)?),
             "analyze_harmony" => analyze_harmony(app, parse_args(args)?),
@@ -9795,6 +9817,210 @@ impl DawMcpServer {
         Parameters(args): Parameters<MergeClipsArgs>,
     ) -> Result<String, ErrorData> {
         tools::merge_clips(&self.app, &self.actor(), args).map_err(fail)
+    }
+
+    // ---- 采样 / Session 视图 ----
+
+    #[tool(
+        description = "只读：分析一个音频文件——时长、估计的 BPM、是否整拍循环（`loop_beats`）、敲击点（帧）。切片、warp 或装进采样器之前先看它。",
+        annotations(title = "分析采样", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn analyze_sample(
+        &self,
+        Parameters(args): Parameters<clip_tools::SamplePathArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::analyze_sample(&app.state::<Arc<AppState>>(), args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "改音频片段的采样设置（一个撤销步，省略的字段不变）：跟随工程速度（`warp` / `warp_bpm` / `warp_mode`）、把敲击点量化到网格（`quantize`）、移调、增益、倒放、重复、淡入淡出、warp 标记。"
+    )]
+    async fn set_clip_audio(
+        &self,
+        Parameters(args): Parameters<clip_tools::ClipAudioArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::set_clip_audio(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "把时间线上的片段一次切成多段（一个撤销步）：按敲击点（`at=\"hits\"`）、warp 标记（`at=\"markers\"`）、网格（`grid`）或给定的拍（`beats`）。"
+    )]
+    async fn slice_clip(
+        &self,
+        Parameters(args): Parameters<clip_tools::SliceClipArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::slice_clip(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "把一个音频文件装进轨道的采样器：鼓循环自动按敲击点切片铺到琴键（从 MIDI 36 起），其余按音高演奏（原音在 MIDI 60）。参数用 `set_params` 调。"
+    )]
+    async fn load_sampler(
+        &self,
+        Parameters(args): Parameters<clip_tools::LoadSamplerArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::load_sampler(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "把音频片段变成一条新的采样器轨道：每个切片一个琴键（从 MIDI 36 起），外加照原样演奏它们的 MIDI 片段。原片段不动。"
+    )]
+    async fn clip_to_sampler(
+        &self,
+        Parameters(args): Parameters<clip_tools::AudioClipRefArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::clip_to_sampler(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "往 Session 视图的格子（轨道 × 场景）放一个片段：空 MIDI 片段、音频文件（`path`，循环会自动跟随速度），或复制已有片段（`from_clip`）。返回片段 id，音符与片段工具都能直接用它。"
+    )]
+    async fn session_add_clip(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionAddClipArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_add_clip(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "改 Session 格子里的片段：改名、是否循环、移到别的轨道 / 场景。删除用 `remove_clip`。"
+    )]
+    async fn session_update_clip(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionUpdateClipArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_update_clip(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "编辑 Session 的场景（行）：`insert` / `duplicate` / `rename` / `remove`。返回整个格子的概览。"
+    )]
+    async fn session_edit_scene(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionSceneArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_edit_scene(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "设置启动量化：片段等到每 `bars` 小节或每 `beats` 拍的网格才开始；都不给 = 立即。"
+    )]
+    async fn session_set_quantize(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionQuantizeArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_set_quantize(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "启动 / 停止 Session 片段：整个场景（`scene`）、指定轨道（`tracks`）或全部停止（`stop_all`）。没在播放时会同时开始播放。"
+    )]
+    async fn session_launch(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionLaunchArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_launch(&app.state::<Arc<AppState>>(), args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "让轨道放下 Session 片段、重新播放时间线内容（省略 `track` = 全部）。"
+    )]
+    async fn session_back_to_arrangement(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionBackArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_back_to_arrangement(&app.state::<Arc<AppState>>(), args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
+    }
+
+    #[tool(
+        description = "把一个场景（或其中一条轨道）的片段复制到时间线的 `start` 拍；给 `length` 时循环片段会重复铺满。用它把 Session 的想法排成整首曲子。"
+    )]
+    async fn session_to_arrangement(
+        &self,
+        Parameters(args): Parameters<clip_tools::SessionToArrangementArgs>,
+    ) -> Result<String, ErrorData> {
+        let app = self.app.clone();
+        let actor = self.actor();
+        crate::tauri_api::async_runtime::spawn_blocking(move || {
+            clip_tools::session_to_arrangement(&app.state::<Arc<AppState>>(), &actor, args)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(fail)
     }
 
     // ---- 编曲分析（只读） ----
@@ -11425,6 +11651,18 @@ mod tests {
             "split_clip",
             "duplicate_clip",
             "merge_clips",
+            "analyze_sample",
+            "set_clip_audio",
+            "slice_clip",
+            "load_sampler",
+            "clip_to_sampler",
+            "session_add_clip",
+            "session_update_clip",
+            "session_edit_scene",
+            "session_set_quantize",
+            "session_launch",
+            "session_back_to_arrangement",
+            "session_to_arrangement",
             "get_track_note_stats",
             "analyze_track_overlap",
             "analyze_harmony",
@@ -11868,6 +12106,8 @@ mod tests {
             "composition",
             "mix",
             "audio",
+            "session",
+            "sampling",
             "transport",
             "analysis",
             "plugin",

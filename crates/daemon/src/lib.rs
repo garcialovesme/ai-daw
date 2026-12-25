@@ -17,6 +17,7 @@ pub mod boot;
 pub mod bus;
 pub mod capabilities;
 pub mod cli;
+mod clip_tools;
 pub mod cloud_music;
 pub mod commands;
 pub mod cue_sheet;

@@ -4,7 +4,7 @@
 //! output. [`ClipTiming`] relates the first two, [`ClipTiming::playback`] turns that into the
 //! curve a player follows.
 
-use crate::model::AudioSource;
+use crate::model::{AudioSource, WarpMarker};
 use crate::tempo::TempoMap;
 
 /// An increasing piecewise linear function that goes on straight beyond its first and last point.
@@ -250,10 +250,112 @@ pub fn continue_from(
     None
 }
 
+// ---- Edits of a source, as the sample editor makes them (`src/utils/warp.ts` mirrors these) ----
+
+/// Changes the tempo of the material as a whole: markers keep their proportions.
+pub fn with_tempo(source: &AudioSource, bpm: f64) -> AudioSource {
+    let bpm = AudioSource::normalize_warp(Some(bpm)).unwrap_or(120.0);
+    let factor = source.warp_bpm.map_or(1.0, |old| bpm / old);
+    let markers =
+        source.markers.iter().map(|m| WarpMarker { beat: m.beat * factor, ..*m }).collect();
+    AudioSource { warp_bpm: Some(bpm), markers, ..source.clone() }
+}
+
+/// Mirrors the window and the markers of a source, for playing it the other way round.
+pub fn reversed_source(source: &AudioSource, total: u64, sample_rate: f64) -> AudioSource {
+    let (offset, end) = played(source, total);
+    let mut out = AudioSource {
+        reverse: !source.reverse,
+        offset_frames: total - end,
+        frames: Some(end - offset),
+        loop_frame: None,
+        ..source.clone()
+    };
+    if let Some(warp) = warp_curve(source, sample_rate) {
+        let origin = [WarpMarker { frame: 0, beat: 0.0 }];
+        let markers = if source.markers.is_empty() { &origin[..] } else { &source.markers };
+        out.markers = markers
+            .iter()
+            .rev()
+            .map(|m| WarpMarker { frame: total.saturating_sub(m.frame), beat: -m.beat })
+            .collect();
+        out.warp_bpm = Some(warp.before * 60.0 * sample_rate);
+    }
+    out
+}
+
+/// Pins every one of `hits` (in the direction of playback) to the nearest multiple of `grid`
+/// beats, and `end`, where the clip stops, to the beat it is on: a loop keeps its length even if
+/// its last hits move.
+pub fn quantized_markers(
+    hits: &[u64],
+    end: u64,
+    warp: &Curve,
+    grid: f64,
+    sample_rate: f64,
+) -> Vec<WarpMarker> {
+    let mut markers: Vec<WarpMarker> = Vec::new();
+    for &frame in hits {
+        let exact = warp.at(frame as f64);
+        let beat = (exact / grid).round() * grid;
+        if let Some(last) = markers.last().filter(|last| beat <= last.beat) {
+            // Two hits for one place: the nearer one gets it.
+            if (warp.at(last.frame as f64) - beat).abs() <= (exact - beat).abs() {
+                continue;
+            }
+            markers.pop();
+        }
+        // Leave out what would mean playing more than eight times slower or faster.
+        if let Some(before) = markers.last() {
+            let speed = (beat - before.beat) / (exact - warp.at(before.frame as f64));
+            let apart = frame.saturating_sub(before.frame) as f64;
+            if !(1.0 / 8.0..=8.0).contains(&speed) || apart < sample_rate * 0.01 {
+                continue;
+            }
+        }
+        markers.push(WarpMarker { frame, beat });
+    }
+    let last = WarpMarker { frame: end, beat: warp.at(end as f64) };
+    let too_close = |m: &WarpMarker| {
+        let speed = (last.beat - m.beat) / (last.beat - warp.at(m.frame as f64));
+        !(1.0 / 8.0..=8.0).contains(&speed) || (end as f64 - m.frame as f64) < sample_rate * 0.01
+    };
+    while markers.last().is_some_and(too_close) {
+        markers.pop();
+    }
+    if !markers.is_empty() {
+        markers.push(last);
+    }
+    markers
+}
+
+/// Replaces the markers of a warped source. Start, end and loop point stay on the beats they are
+/// on, so that the clip keeps its place on the grid while the material moves underneath.
+pub fn with_markers(
+    source: &AudioSource,
+    markers: Vec<WarpMarker>,
+    total: u64,
+    sample_rate: f64,
+) -> AudioSource {
+    let mut next = AudioSource { markers, ..source.clone() };
+    let curves = (warp_curve(source, sample_rate), warp_curve(&next, sample_rate));
+    if let (Some(before), Some(after)) = curves {
+        let keep = |frame: u64| {
+            after.inverse(before.at(frame as f64)).round().clamp(0.0, total as f64) as u64
+        };
+        let (offset, end) = played(source, total);
+        let end = keep(end).max(1);
+        next.offset_frames = keep(offset).min(end - 1);
+        next.frames = Some(end - next.offset_frames);
+        next.loop_frame = source.loop_frame.map(|frame| keep(frame).min(end - 1));
+    }
+    next
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Transport, WarpMarker};
+    use crate::model::Transport;
 
     const SR: f64 = 48_000.0;
 

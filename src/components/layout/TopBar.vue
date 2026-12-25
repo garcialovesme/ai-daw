@@ -38,7 +38,7 @@ import Tooltip from "@/components/common/Tooltip.vue";
 import MenuButton from "@/components/common/MenuButton.vue";
 import type { MenuSection } from "@/components/common/menu";
 import PanelIcon from "@/components/common/PanelIcon.vue";
-import PanelTabs from "@/components/workspace/PanelTabs.vue";
+import Logo from "@/components/common/Logo.vue";
 import FloppyDiskIcon from "@/components/common/icons/FloppyDiskIcon.vue";
 import GitHubIcon from "@/components/common/icons/GitHubIcon.vue";
 import PianoIcon from "@/components/common/icons/PianoIcon.vue";
@@ -194,14 +194,11 @@ const projectName = computed(() => {
 /** 有未保存改动时在工程名旁显示一个小圆点。 */
 const dirty = computed(() => projectStore.dirty);
 
-/** 音轨栏收起（或处于设置页，侧栏本就不渲染）时，顶栏顶到窗口最左，macOS 下要给红绿灯让位。 */
 /** The track list can be shown in this view, but is not. */
 const trackListHidden = computed(
   () => !isSettings.value && !route.meta.tracksAreColumns && !layout.showTrackHeaders,
 );
-const showMacPad = computed(
-  () => isMac && (isSettings.value || route.meta.tracksAreColumns || !layout.showTrackHeaders),
-);
+
 
 /** 仓库地址：顶栏入口用它，Issue / PR 也指向这里。 */
 const REPO_URL = "https://github.com/heshengtao/ai-daw";
@@ -303,9 +300,10 @@ function onMouseDown(e: MouseEvent): void {
 </script>
 
 <template>
-  <header class="top-bar" :class="{ 'pad-mac': showMacPad, 'is-settings': isSettings }" @mousedown="onMouseDown">
+  <header class="top-bar" :class="{ 'pad-mac': isMac }" @mousedown="onMouseDown">
     <!-- 左：工程名 -->
     <div class="bar-main">
+      <Logo filled />
       <Tooltip v-if="trackListHidden" :text="i18n.t('topbar.showTracks')">
         <button class="bar-btn" :aria-label="i18n.t('topbar.showTracksLabel')" @click="layout.showTrackHeaders = true">
           <PanelIcon :side="i18n.isRtl.value ? 'right' : 'left'" :filled="false" class="bar-icon" />
@@ -414,39 +412,27 @@ function onMouseDown(e: MouseEvent): void {
       </div>
     </div>
 
-    <!-- 右：右侧面板的标签栏（与下方面板同宽、同一行）+ 面板开关 -->
-    <div
-      v-if="!isSettings"
-      class="bar-tabs"
-      :class="{ 'has-panel': layout.showInspector }"
-      :style="layout.showInspector ? { width: `${layout.inspectorWidth}px` } : undefined"
-    >
-      <PanelTabs v-if="layout.showInspector" />
-
-      <Tooltip
-        class="tabs-toggle"
-        :text="layout.showInspector ? i18n.t('topbar.hidePanel') : i18n.t('topbar.showPanel')"
-        align="end"
+    <Tooltip v-if="!isSettings" :text="layout.showInspector ? i18n.t('topbar.hidePanel') : i18n.t('topbar.showPanel')" align="end">
+      <button
+        class="bar-btn"
+        :class="{ on: layout.showInspector }"
+        :aria-label="layout.showInspector ? i18n.t('topbar.hidePanel') : i18n.t('topbar.showPanel')"
+        @click="layout.showInspector = !layout.showInspector"
       >
-        <button
-          class="bar-btn"
-          :class="{ on: layout.showInspector }"
-          :aria-label="layout.showInspector ? i18n.t('topbar.hidePanel') : i18n.t('topbar.showPanel')"
-          @click="layout.showInspector = !layout.showInspector"
-        >
-          <PanelIcon :side="i18n.isRtl.value ? 'left' : 'right'" :filled="layout.showInspector" class="bar-icon" />
-        </button>
-      </Tooltip>
-    </div>
+        <PanelIcon :side="i18n.isRtl.value ? 'left' : 'right'" :filled="layout.showInspector" class="bar-icon" />
+      </button>
+    </Tooltip>
   </header>
 </template>
 
 <style scoped>
 .top-bar {
-  height: 52px;
+  height: 38px;
   display: flex;
   align-items: center;
-  padding: 0;
+  gap: 4px;
+  /* The window buttons sit at the right end. */
+  padding: 0 calc(8px + var(--win-reserve)) 0 0;
   background-color: var(--app-card);
   border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.4);
   flex: 0 0 auto;
@@ -460,35 +446,10 @@ function onMouseDown(e: MouseEvent): void {
   gap: 6px;
   padding: 0 10px;
 }
-/* 音轨栏收起后顶栏顶到窗口最左：macOS 下给红绿灯让位 */
+/* Room for the window buttons of macOS */
 .top-bar.pad-mac .bar-main {
   padding-left: 78px;
 }
-/* 设置页不渲染右侧标签区，顶栏工具区会顶到窗口右端：
-   同样要让出 Windows / Linux 自绘窗口按钮的位置，避免重叠。 */
-.top-bar.is-settings .bar-main {
-  padding-right: calc(12px + var(--win-reserve));
-}
-
-/* ---- 右侧面板的标签区 ---- */
-.bar-tabs {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  /* 顶栏右端始终是窗口右端：右内边距恒为 12px + 窗口按钮预留 */
-  padding-right: calc(12px + var(--win-reserve));
-}
-.bar-tabs.has-panel {
-  padding-left: 8px;
-  border-left: 1px solid rgb(var(--md-outline-variant) / 0.4);
-}
-/* 开关永远贴在这一段的最右 */
-.tabs-toggle {
-  margin-left: auto;
-}
-
 .name-block {
   display: flex;
   align-items: baseline;
@@ -543,10 +504,10 @@ function onMouseDown(e: MouseEvent): void {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 36px;
+  height: 28px;
   margin-left: 8px;
-  padding: 3px;
-  border-radius: 999px;
+  padding: 2px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.35);
   /* 可压缩：窗口不够宽时先截断视图名，别去挤工程名与其他动作 */
@@ -556,9 +517,9 @@ function onMouseDown(e: MouseEvent): void {
 }
 .view-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  border-radius: 999px;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   box-shadow: var(--md-elevation-1);
   will-change: left, width;
@@ -577,12 +538,12 @@ function onMouseDown(e: MouseEvent): void {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  height: 24px;
   min-width: 0;
   flex: 0 0 auto;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-family: inherit;
@@ -638,11 +599,11 @@ function onMouseDown(e: MouseEvent): void {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 15px 0 12px;
+  height: 26px;
+  padding: 0 11px 0 9px;
   margin-right: 4px;
   border: 0;
-  border-radius: 17px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-family: inherit;
@@ -650,7 +611,6 @@ function onMouseDown(e: MouseEvent): void {
   font-weight: 600;
   letter-spacing: 0.1px;
   cursor: pointer;
-  box-shadow: 0 2px 10px -2px rgb(var(--md-primary) / 0.55);
   transition:
     border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
     transform var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
@@ -659,11 +619,9 @@ function onMouseDown(e: MouseEvent): void {
 }
 .ai-cta:hover {
   filter: brightness(1.06);
-  box-shadow: 0 4px 16px -2px rgb(var(--md-primary) / 0.6);
-  transform: translateY(-1px);
 }
 .ai-cta:active {
-  border-radius: 9px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .ai-cta:focus-visible {
@@ -678,14 +636,14 @@ function onMouseDown(e: MouseEvent): void {
 
 /* MD3 Expressive 图标按钮：圆形 ↔ 方圆形变 */
 .bar-btn {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 17px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -705,7 +663,7 @@ function onMouseDown(e: MouseEvent): void {
   color: rgb(var(--md-on-surface));
 }
 .bar-btn:active {
-  border-radius: 10px;
+  border-radius: 3px;
   transform: scale(0.91);
 }
 .bar-btn:focus-visible {
@@ -713,7 +671,7 @@ function onMouseDown(e: MouseEvent): void {
   outline-offset: 1px;
 }
 .bar-btn.on {
-  border-radius: 11px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
 }
@@ -751,7 +709,7 @@ function onMouseDown(e: MouseEvent): void {
     display: none;
   }
   .ai-cta {
-    width: 34px;
+    width: 28px;
     padding: 0;
     justify-content: center;
   }

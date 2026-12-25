@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * 右侧面板：只负责渲染当前标签的内容。
- * 标签栏（标签 / 「+」/ 开关）在顶栏里，与本面板同宽、同一行。
- */
+/** 右侧面板：标签栏 + 当前标签的内容。 */
 import {
   AdjustmentsHorizontalIcon,
   AdjustmentsVerticalIcon,
@@ -16,6 +13,7 @@ import {
   SquaresPlusIcon,
   ChevronRightIcon,
 } from "@heroicons/vue/24/outline";
+import PanelTabs from "./PanelTabs.vue";
 import InspectorPanel from "./InspectorPanel.vue";
 import MixerPanel from "./panes/MixerPanel.vue";
 import PluginEditorPane from "./panes/PluginEditorPane.vue";
@@ -68,6 +66,7 @@ const pickable = computed(() => [
 
 <template>
   <aside class="right-panel" data-tour="panels">
+    <header class="pane-tabs"><PanelTabs /></header>
     <div class="pane-body">
       <!-- 换标签时做一次淡入 + 轻微上浮：面板内容整块替换，不加过渡会像「闪」了一下 -->
       <transition name="pane" mode="out-in">
@@ -128,6 +127,15 @@ const pickable = computed(() => [
   background-color: var(--app-card);
   overflow: hidden;
 }
+.pane-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 6px;
+  border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.5);
+}
 .pane-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -177,7 +185,7 @@ const pickable = computed(() => [
   gap: 10px;
   padding: 9px 10px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -199,7 +207,7 @@ const pickable = computed(() => [
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   transition: transform var(--md-duration-medium-1) var(--md-ease-spring-fast);

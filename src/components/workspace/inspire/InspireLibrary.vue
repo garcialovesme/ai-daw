@@ -332,7 +332,7 @@ const craftPct = computed(() => inspire.progressPct);
 .skel-badge {
   flex: 0 0 auto;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.55);
   color: rgb(var(--md-on-surface-muted));
   font-size: 9.5px;
@@ -352,7 +352,7 @@ const craftPct = computed(() => inspire.progressPct);
 .skel-bar {
   position: relative;
   height: 4px;
-  border-radius: 999px;
+  border-radius: 3px;
   overflow: hidden;
   background-color: rgb(var(--md-on-surface) / 0.14);
 }
@@ -400,7 +400,7 @@ const craftPct = computed(() => inspire.progressPct);
   width: 44px;
   height: 44px;
   margin-bottom: 4px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.1);
   color: rgb(var(--md-primary));
 }

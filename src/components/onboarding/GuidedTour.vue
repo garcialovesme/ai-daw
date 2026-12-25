@@ -279,7 +279,7 @@ const cardStyle = computed(() =>
 }
 .spot {
   position: fixed;
-  border-radius: 16px;
+  border-radius: 6px;
   box-shadow:
     0 0 0 2px rgb(var(--md-primary) / 0.9),
     0 0 0 100vmax rgb(var(--md-scrim) / 0.62);
@@ -313,7 +313,7 @@ const cardStyle = computed(() =>
   position: fixed;
   width: 340px;
   padding: 14px 16px 12px;
-  border-radius: 20px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.5);
   box-shadow:
@@ -343,7 +343,7 @@ const cardStyle = computed(() =>
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -409,7 +409,7 @@ const cardStyle = computed(() =>
   height: 32px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;

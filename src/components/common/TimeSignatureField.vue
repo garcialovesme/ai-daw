@@ -216,7 +216,7 @@ onUnmounted(() => {
   height: 30px;
   padding: 0 10px 0 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -255,7 +255,7 @@ onUnmounted(() => {
   z-index: 60;
   width: 256px;
   padding: 12px;
-  border-radius: 20px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.4);
   box-shadow: var(--md-elevation-3);
@@ -275,7 +275,7 @@ onUnmounted(() => {
 .ts-preset {
   height: 34px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 10px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -330,7 +330,7 @@ onUnmounted(() => {
   width: 24px;
   height: 24px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 8px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font-size: 11px;

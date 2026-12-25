@@ -45,7 +45,7 @@ watch(
   gap: 8px;
   margin: 12px;
   padding: 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
   font-size: 12px;

@@ -391,7 +391,7 @@ async function retryScan(): Promise<void> {
   height: 24px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -417,7 +417,7 @@ async function retryScan(): Promise<void> {
   gap: 10px;
   margin: 12px 12px 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error-container));
   color: rgb(var(--md-on-error-container));
 }
@@ -456,7 +456,7 @@ async function retryScan(): Promise<void> {
   height: 26px;
   padding: 0 10px;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   font-size: 11px;
@@ -490,7 +490,7 @@ async function retryScan(): Promise<void> {
   align-items: center;
   gap: 10px;
   padding: 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 .item-main {
@@ -513,7 +513,7 @@ async function retryScan(): Promise<void> {
   flex: 0 0 auto;
   font-size: 10px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-muted));
   white-space: nowrap;
@@ -528,7 +528,7 @@ async function retryScan(): Promise<void> {
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-primary));
   font-size: 11px;
@@ -555,7 +555,7 @@ async function retryScan(): Promise<void> {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   cursor: pointer;
@@ -585,7 +585,7 @@ async function retryScan(): Promise<void> {
   margin: 10px 12px 0;
   padding: 8px 10px 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container));
 }
 .sf-head {
@@ -608,7 +608,7 @@ async function retryScan(): Promise<void> {
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.9);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-primary));
   font-size: 11px;
@@ -687,7 +687,7 @@ async function retryScan(): Promise<void> {
   height: 24px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.9);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;

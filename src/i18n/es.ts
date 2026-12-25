@@ -807,6 +807,8 @@ const es: Record<string, string> = {
   "bottom.pauseLabel": "Pausar",
   "bottom.stop": "Detener y rebobinar",
   "bottom.stopLabel": "Detener",
+  "bottom.bufferSize": "Tamaño de búfer (muestras)",
+  "bottom.loadHint": "Carga del motor de audio · búfer {frames} ({latency}) · bloques tardíos: {late}. Clic para cambiar el búfer.",
   "bottom.loop": "Bucle",
   "bottom.loopLabel": "Activar o desactivar la reproducción en bucle",
   "bottom.loopRangeClear": "Borrar el rango de bucle",

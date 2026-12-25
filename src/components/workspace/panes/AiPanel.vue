@@ -1279,7 +1279,7 @@ watch(
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 /* 一条条目内部的一行。 */
@@ -1303,7 +1303,7 @@ watch(
 .cloud-badge {
   margin-left: 4px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 9.5px;
   font-weight: 600;
   color: rgb(var(--md-primary));
@@ -1353,7 +1353,7 @@ watch(
   box-sizing: border-box;
   padding: 8px 10px;
   border: none;
-  border-radius: 10px;
+  border-radius: 3px;
   outline: none;
   resize: vertical;
   min-height: 66px;
@@ -1399,7 +1399,7 @@ watch(
   height: 30px;
   padding: 0 10px;
   border: none;
-  border-radius: 10px;
+  border-radius: 3px;
   outline: none;
   font-family: inherit;
   font-size: 12px;
@@ -1490,7 +1490,7 @@ watch(
   align-items: center;
   gap: 4px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 12px;
@@ -1509,7 +1509,7 @@ watch(
   box-shadow: var(--md-elevation-2);
 }
 .run-btn:active:not(:disabled) {
-  border-radius: 8px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .run-btn:disabled {
@@ -1530,7 +1530,7 @@ watch(
   align-items: center;
   gap: 4px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-size: 11.5px;
@@ -1546,7 +1546,7 @@ watch(
   filter: brightness(1.06);
 }
 .iface-btn:active:not(:disabled) {
-  border-radius: 7px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .iface-btn:disabled {
@@ -1582,14 +1582,14 @@ watch(
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
 }
 .ai-seg-btn {
   height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -1624,7 +1624,7 @@ watch(
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest) / 0.6);
   color: rgb(var(--md-on-surface));
   font-size: 13px;

@@ -107,7 +107,7 @@ onMounted(resize);
   resize: none;
   /* 右侧给按钮留位，免得文字钻到按钮底下。 */
   padding: 9px 44px 9px 14px;
-  border-radius: 18px;
+  border-radius: 6px;
   border: 1px solid rgb(var(--md-outline) / 0.7);
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
@@ -142,7 +142,7 @@ onMounted(resize);
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   cursor: pointer;

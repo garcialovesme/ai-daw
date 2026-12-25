@@ -253,7 +253,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -277,7 +277,7 @@ onUnmounted(() => {
   gap: 6px;
   padding: 3px 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -356,7 +356,7 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   padding: 16px;
-  border-radius: 24px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   box-shadow: var(--md-elevation-3);
 }
@@ -384,7 +384,7 @@ onUnmounted(() => {
 .search {
   height: 34px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline) / 0.7);
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
@@ -415,7 +415,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -449,7 +449,7 @@ onUnmounted(() => {
   flex: 0 0 auto;
   display: inline-flex;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: 3px;
   color: rgb(var(--md-on-surface-variant));
 }
 .history-del:hover {

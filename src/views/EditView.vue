@@ -2015,7 +2015,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 0 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 3px;
   outline: none;
   font-family: inherit;
   font-size: 12px;

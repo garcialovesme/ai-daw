@@ -362,7 +362,7 @@ onUnmounted(() => {
   gap: 1px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background-color: rgb(var(--md-tertiary-container));
   color: rgb(var(--md-on-tertiary-container));
   font-size: 9.5px;

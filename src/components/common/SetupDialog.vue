@@ -175,7 +175,7 @@ function choose(kind: string): void {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.12);
   color: rgb(var(--md-primary));
   font-size: 11.5px;
@@ -183,7 +183,7 @@ function choose(kind: string): void {
 }
 .chip-badge {
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 9.5px;
@@ -205,7 +205,7 @@ function choose(kind: string): void {
   gap: 4px;
   margin: 0;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   list-style: none;
 }
@@ -216,7 +216,7 @@ function choose(kind: string): void {
   gap: 8px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -264,7 +264,7 @@ function choose(kind: string): void {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.14);
   color: rgb(var(--md-primary));
   font-size: 10px;
@@ -319,7 +319,7 @@ function choose(kind: string): void {
   height: 36px;
   padding: 0 16px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;

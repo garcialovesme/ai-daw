@@ -807,6 +807,8 @@ const fr: Record<string, string> = {
   "bottom.pauseLabel": "Pause",
   "bottom.stop": "Arrêter et revenir au début",
   "bottom.stopLabel": "Arrêter",
+  "bottom.bufferSize": "Taille du tampon (échantillons)",
+  "bottom.loadHint": "Charge du moteur audio · tampon {frames} ({latency}) · blocs en retard : {late}. Cliquer pour changer le tampon.",
   "bottom.loop": "Boucle",
   "bottom.loopLabel": "Activer/désactiver la lecture en boucle",
   "bottom.loopRangeClear": "Effacer la plage de boucle",

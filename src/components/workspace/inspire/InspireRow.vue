@@ -247,7 +247,7 @@ function onSeek(ratio: number): void {
   gap: 4px;
   max-width: 190px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.55);
   color: rgb(var(--md-on-surface-muted));
   font-size: 9.5px;
@@ -286,7 +286,7 @@ function onSeek(ratio: number): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-muted));
   cursor: pointer;

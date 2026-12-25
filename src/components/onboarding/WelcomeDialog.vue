@@ -288,7 +288,7 @@ onUnmounted(() => {
   max-height: min(660px, 100%);
   display: grid;
   grid-template-columns: 400px minmax(0, 1fr);
-  border-radius: 32px;
+  border-radius: 6px;
   overflow: hidden;
   background-color: rgb(var(--md-surface-container-low));
   border: 1px solid rgb(var(--md-outline-variant) / 0.4);
@@ -322,7 +322,7 @@ onUnmounted(() => {
 }
 .hero {
   margin: auto 0;
-  border-radius: 24px;
+  border-radius: 6px;
   box-shadow: var(--md-elevation-2);
 }
 .art-note {
@@ -361,7 +361,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -409,7 +409,7 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 10px;
   padding: 13px 12px 13px 12px;
-  border-radius: 18px;
+  border-radius: 6px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.5);
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
@@ -453,7 +453,7 @@ onUnmounted(() => {
 .starter.featured .starter-icon {
   width: 40px;
   height: 40px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.16);
   color: rgb(var(--md-on-primary-container));
 }
@@ -464,7 +464,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   transition: transform var(--md-duration-medium-1) var(--md-ease-spring-fast);
@@ -497,7 +497,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.4px;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
 }
@@ -533,7 +533,7 @@ onUnmounted(() => {
   font-size: 12.5px;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: 3px;
   transition: color var(--md-duration-short-2) var(--md-ease-standard);
 }
 .link:hover {
@@ -551,7 +551,7 @@ onUnmounted(() => {
   height: 40px;
   padding: 0 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-size: 12.5px;

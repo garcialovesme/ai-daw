@@ -906,7 +906,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -944,7 +944,7 @@ onUnmounted(() => {
   justify-content: center;
   gap: 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-family: inherit;

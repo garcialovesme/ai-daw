@@ -96,7 +96,7 @@ function confirm(): void {
   gap: 3px;
   padding: 10px 14px;
   border: 1px solid rgb(var(--md-outline) / 0.7);
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -140,7 +140,7 @@ function confirm(): void {
   height: 36px;
   padding: 0 16px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-primary));
   font-size: 13px;
@@ -154,7 +154,7 @@ function confirm(): void {
   height: 36px;
   padding: 0 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 13px;

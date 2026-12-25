@@ -68,7 +68,7 @@ const LABELS: Record<LaneView, string> = {
   gap: 1px;
   height: 24px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.35);
 }
@@ -80,7 +80,7 @@ const LABELS: Record<LaneView, string> = {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

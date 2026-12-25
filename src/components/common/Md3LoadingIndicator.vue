@@ -67,7 +67,7 @@ onUnmounted(() => {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  border-radius: 999px;
+  border-radius: 3px;
   color: rgb(var(--md-primary));
 }
 .m3-loader.contained {

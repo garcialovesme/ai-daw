@@ -194,7 +194,7 @@ function onKey(e: KeyboardEvent): void {
   position: absolute;
   left: 0;
   height: 12px;
-  border-radius: 6px 2.5px 2.5px 6px;
+  border-radius: 3px 2.5px 2.5px 3px;
   background-color: rgb(var(--md-primary));
   pointer-events: none;
 }
@@ -202,7 +202,7 @@ function onKey(e: KeyboardEvent): void {
   position: absolute;
   right: 0;
   height: 12px;
-  border-radius: 2.5px 6px 6px 2.5px;
+  border-radius: 2.5px 3px 3px 2.5px;
   background-color: rgb(var(--md-secondary-container));
   pointer-events: none;
 }
@@ -245,7 +245,7 @@ function onKey(e: KeyboardEvent): void {
   position: absolute;
   bottom: calc(100% + 2px);
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-inverse-surface));
   color: rgb(var(--md-inverse-on-surface));
   font-size: 11px;

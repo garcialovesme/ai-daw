@@ -403,7 +403,7 @@ async function commitEffectMany(index: number, params: Record<string, number>): 
 .badge {
   font-size: 9.5px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   letter-spacing: 0.4px;
@@ -417,7 +417,7 @@ async function commitEffectMany(index: number, params: Record<string, number>): 
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: var(--app-inset);
 }
 .name-row {
@@ -442,7 +442,7 @@ async function commitEffectMany(index: number, params: Record<string, number>): 
   height: 26px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-primary));
   font-size: 11.5px;

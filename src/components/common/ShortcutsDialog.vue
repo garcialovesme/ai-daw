@@ -138,7 +138,7 @@ function onKey(e: KeyboardEvent): void {
   max-height: 80vh;
   display: flex;
   flex-direction: column;
-  border-radius: 24px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   box-shadow: var(--md-elevation-3);
   overflow: hidden;
@@ -163,7 +163,7 @@ function onKey(e: KeyboardEvent): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -221,7 +221,7 @@ function onKey(e: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));

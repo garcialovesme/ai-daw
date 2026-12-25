@@ -59,7 +59,7 @@ const emit = defineEmits<{ (e: "update:modelValue", value: string): void }>();
   height: 36px;
   padding: 0 15px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 13px;
@@ -75,15 +75,15 @@ const emit = defineEmits<{ (e: "update:modelValue", value: string): void }>();
 }
 /* 首尾的「大圆角」用逻辑角：RTL 下自动换到另一边，不用再写一套镜像规则 */
 .md3-seg-btn:first-child {
-  border-start-start-radius: 18px;
-  border-end-start-radius: 18px;
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
 }
 .md3-seg-btn:last-child {
-  border-start-end-radius: 18px;
-  border-end-end-radius: 18px;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
 }
 .md3-seg-btn:only-child {
-  border-radius: 18px;
+  border-radius: 6px;
 }
 .md3-seg-btn:hover:not(:disabled):not(.on) {
   color: rgb(var(--md-on-surface));
@@ -91,10 +91,10 @@ const emit = defineEmits<{ (e: "update:modelValue", value: string): void }>();
 }
 .md3-seg-btn:active:not(:disabled) {
   padding: 0 19px;
-  border-radius: 13px;
+  border-radius: 3px;
 }
 .md3-seg-btn.on {
-  border-radius: 18px;
+  border-radius: 6px;
   padding: 0 18px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
@@ -115,24 +115,24 @@ const emit = defineEmits<{ (e: "update:modelValue", value: string): void }>();
 .md3-seg.sm .md3-seg-btn {
   height: 28px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: 3px;
   font-size: 11.5px;
 }
 .md3-seg.sm .md3-seg-btn:first-child {
-  border-radius: 14px 7px 7px 14px;
+  border-radius: 3px;
 }
 .md3-seg.sm .md3-seg-btn:last-child {
-  border-radius: 7px 14px 14px 7px;
+  border-radius: 3px;
 }
 .md3-seg.sm .md3-seg-btn:only-child {
-  border-radius: 14px;
+  border-radius: 3px;
 }
 .md3-seg.sm .md3-seg-btn:active:not(:disabled) {
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: 3px;
 }
 .md3-seg.sm .md3-seg-btn.on {
-  border-radius: 14px;
+  border-radius: 3px;
   padding: 0 13px;
 }
 

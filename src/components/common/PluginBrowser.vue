@@ -250,7 +250,7 @@ watch(
   gap: 10px;
   padding: 10px 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -287,7 +287,7 @@ watch(
 .badge {
   font-size: 10px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   white-space: nowrap;
@@ -355,7 +355,7 @@ watch(
   height: 30px;
   padding: 0 14px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;

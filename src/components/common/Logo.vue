@@ -24,7 +24,7 @@ withDefaults(defineProps<{ filled?: boolean }>(), { filled: false });
   height: 24px;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 3px;
   /* 品牌标志固定用这一套颜色：不随浅色 / 深色主题或强调色变化。 */
   background-color: #6750a4;
   color: #ffffff;

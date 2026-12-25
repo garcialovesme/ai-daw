@@ -807,6 +807,8 @@ const de: Record<string, string> = {
   "bottom.pauseLabel": "Pause",
   "bottom.stop": "Stoppen und zurückspulen",
   "bottom.stopLabel": "Stopp",
+  "bottom.bufferSize": "Puffergröße (Samples)",
+  "bottom.loadHint": "Last der Audio-Engine · Puffer {frames} ({latency}) · verspätete Blöcke: {late}. Klicken, um den Puffer zu ändern.",
   "bottom.loop": "Loop",
   "bottom.loopLabel": "Loop-Wiedergabe umschalten",
   "bottom.loopRangeClear": "Zyklusbereich löschen",

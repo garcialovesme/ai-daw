@@ -42,7 +42,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 .ai-subpage .sub-field {
@@ -101,7 +101,7 @@
   min-width: 0;
   padding: 6px 9px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 9px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest) / 0.6);
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -126,7 +126,7 @@
   height: 30px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 12px;
@@ -142,7 +142,7 @@
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -164,7 +164,7 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -175,7 +175,7 @@
 .ai-subpage .sub-badge {
   flex: 0 0 auto;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 10px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
@@ -234,7 +234,7 @@
   max-height: 160px;
   overflow: auto;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: 3px;
   background: rgb(var(--md-surface-container));
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10px;

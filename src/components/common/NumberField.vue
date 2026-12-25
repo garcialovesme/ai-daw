@@ -112,7 +112,7 @@ function bump(delta: number): void {
   gap: 1px;
   height: 34px;
   padding: 0 3px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   border: 1px solid transparent;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -142,7 +142,7 @@ function bump(delta: number): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

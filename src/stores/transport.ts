@@ -28,6 +28,11 @@ const FALLBACK_SAMPLE_RATE = 48_000;
 /** 录音模式：音频（麦克风 / 线路输入）或 MIDI（虚拟键盘 / 硬件键盘）。 */
 export type RecordMode = "audio" | "midi";
 
+/** Block sizes the engine accepts. */
+export const BUFFER_SIZES = [128, 256, 512, 1024, 2048];
+/** Where the chosen block size is remembered; nothing is stored until the user picks one. */
+const BUFFER_KEY = "ai-daw-audio-buffer";
+
 /** 录音模式选择的持久化键（跨会话记住上次的选择）。 */
 const RECORD_MODE_KEY = "ai-daw-record-mode";
 
@@ -182,6 +187,7 @@ export const useTransportStore = defineStore("transport", () => {
     error.value = snapshot.error;
     virtualOutput.value = snapshot.virtual_output === true;
     sampleRate.value = snapshot.sample_rate;
+    bufferFrames.value = snapshot.buffer_frames;
     // 实时不可用时快照里的 `playing` / 位置恒为 0：那是后端的兜底值，不是离线试听的
     // 真实状态。预览模式下这两个值归 `<audio>` 的 rAF 时钟管；照抄会把「正在试听」
     // 每秒刷成暂停（新的恢复轮询每 4 秒来一次，症状会非常明显）。
@@ -348,6 +354,8 @@ export const useTransportStore = defineStore("transport", () => {
       available.value = false;
       error.value = String(err);
     }
+    const wanted = Number(localStorage.getItem(BUFFER_KEY));
+    if (BUFFER_SIZES.includes(wanted) && wanted !== bufferFrames.value) void setBufferFrames(wanted);
     // 兜底：预览模式下每 4 秒问一次（事件万一再丢，也能自己回到实时）。
     if (recoveryTimer === null) {
       recoveryTimer = window.setInterval(() => {
@@ -780,6 +788,19 @@ export const useTransportStore = defineStore("transport", () => {
     }
   }
 
+  /** Block size of the audio device, in frames. */
+  const bufferFrames = ref(0);
+
+  async function setBufferFrames(frames: number): Promise<void> {
+    try {
+      await api.setAudioBuffer(frames);
+      bufferFrames.value = frames;
+      localStorage.setItem(BUFFER_KEY, String(frames));
+    } catch (err) {
+      layout.notify(String(err));
+    }
+  }
+
   /** 输出电平表最近一帧的峰值（0..1）。 */
   const outputLevelPeak = ref(0);
 
@@ -1081,6 +1102,8 @@ export const useTransportStore = defineStore("transport", () => {
     outputDevices,
     outputDevice,
     outputLevelPeak,
+    bufferFrames,
+    setBufferFrames,
     refreshOutputDevices,
     selectOutput,
     pollOutputLevel,

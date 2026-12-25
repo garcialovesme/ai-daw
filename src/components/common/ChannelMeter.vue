@@ -150,9 +150,8 @@ const title = computed(() => {
   /* 峰值柱由下往上长；用渐变把「-12 以上变黄、-3 以上变红」写死在颜色里。 */
   background: linear-gradient(
     to top,
-    rgb(var(--md-primary)) 0%,
-    rgb(var(--md-primary)) 55%,
-    rgb(0 190 120) 78%,
+    rgb(52 178 108) 0%,
+    rgb(74 206 128) 78%,
     rgb(240 180 0) 90%,
     rgb(var(--md-error)) 100%
   );

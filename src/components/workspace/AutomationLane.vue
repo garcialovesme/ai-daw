@@ -314,7 +314,7 @@ watch(
   height: 22px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 10.5px;

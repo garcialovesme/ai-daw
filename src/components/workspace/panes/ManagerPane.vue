@@ -1659,7 +1659,7 @@ async function doRevealModel(id: string): Promise<void> {
   gap: 6px;
   margin: 8px 12px 0;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high) / 0.6);
   list-style: none;
 }
@@ -1675,7 +1675,7 @@ async function doRevealModel(id: string): Promise<void> {
   align-items: center;
   gap: 5px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 10.5px;
@@ -1692,7 +1692,7 @@ async function doRevealModel(id: string): Promise<void> {
   gap: 8px;
   margin: 12px 12px 0;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.1);
   color: rgb(var(--md-primary));
 }
@@ -1722,7 +1722,7 @@ async function doRevealModel(id: string): Promise<void> {
   height: 30px;
   padding: 0 13px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 12px;
@@ -1739,20 +1739,20 @@ async function doRevealModel(id: string): Promise<void> {
     color var(--md-dur-effects-default) var(--md-spring-effects-default);
 }
 .tab:first-child {
-  border-radius: 15px 7px 7px 15px;
+  border-radius: 3px;
 }
 .tab:last-child {
-  border-radius: 7px 15px 15px 7px;
+  border-radius: 3px;
 }
 .tab:hover:not(.on) {
   color: rgb(var(--md-on-surface));
   filter: brightness(1.06);
 }
 .tab:active {
-  border-radius: 11px;
+  border-radius: 3px;
 }
 .tab.on {
-  border-radius: 15px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-weight: 600;
@@ -1760,7 +1760,7 @@ async function doRevealModel(id: string): Promise<void> {
 .tab-count {
   font-size: 10px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.16);
   color: rgb(var(--md-primary));
 }
@@ -1776,7 +1776,7 @@ async function doRevealModel(id: string): Promise<void> {
   height: 32px;
   padding: 0 15px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 12px;
@@ -1796,7 +1796,7 @@ async function doRevealModel(id: string): Promise<void> {
   filter: brightness(1.08);
 }
 .import-btn:active:not(:disabled) {
-  border-radius: 8px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .import-btn:disabled {
@@ -1823,7 +1823,7 @@ async function doRevealModel(id: string): Promise<void> {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -1863,7 +1863,7 @@ async function doRevealModel(id: string): Promise<void> {
   gap: 8px;
   margin: 10px 12px 0;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error) / 0.12);
   color: rgb(var(--md-error));
 }
@@ -1897,7 +1897,7 @@ async function doRevealModel(id: string): Promise<void> {
   height: 32px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--app-inset);
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -1915,7 +1915,7 @@ async function doRevealModel(id: string): Promise<void> {
   height: 26px;
   padding: 0 11px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.75);
-  border-radius: 9px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;
@@ -1932,7 +1932,7 @@ async function doRevealModel(id: string): Promise<void> {
   background-color: rgb(var(--md-on-surface) / var(--md-state-hover-alpha));
 }
 .chip.on {
-  border-radius: 999px;
+  border-radius: 3px;
   border-color: transparent;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
@@ -1965,7 +1965,7 @@ async function doRevealModel(id: string): Promise<void> {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 .card.col {
@@ -2030,7 +2030,7 @@ async function doRevealModel(id: string): Promise<void> {
 .badge {
   font-size: 10px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   white-space: nowrap;
@@ -2090,7 +2090,7 @@ async function doRevealModel(id: string): Promise<void> {
 }
 .probe-chip {
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 10px;
@@ -2158,7 +2158,7 @@ async function doRevealModel(id: string): Promise<void> {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high) / 0.5);
 }
 .part-main {
@@ -2197,7 +2197,7 @@ async function doRevealModel(id: string): Promise<void> {
   margin-top: -2px;
   padding: 6px 10px;
   border: 1px solid rgb(var(--md-error) / 0.35);
-  border-radius: var(--md-radius-sm, 8px);
+  border-radius: var(--md-radius-sm, 3px);
   background-color: rgb(var(--md-error) / 0.06);
 }
 .file-row.host-confirm .file-summary {
@@ -2218,7 +2218,7 @@ async function doRevealModel(id: string): Promise<void> {
   height: 29px;
   padding: 0 13px;
   border: 0;
-  border-radius: 15px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface));
   font-size: 11.5px;
@@ -2237,7 +2237,7 @@ async function doRevealModel(id: string): Promise<void> {
   filter: brightness(1.06);
 }
 .mini-btn:active:not(:disabled) {
-  border-radius: 8px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .mini-btn.primary {

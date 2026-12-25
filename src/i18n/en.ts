@@ -844,6 +844,8 @@ const en: Record<string, string> = {
   "bottom.pauseLabel": "Pause",
   "bottom.stop": "Stop and rewind",
   "bottom.stopLabel": "Stop",
+  "bottom.bufferSize": "Buffer size (samples)",
+  "bottom.loadHint": "Audio engine load · buffer {frames} ({latency}) · late blocks: {late}. Click to change the buffer.",
   "bottom.loop": "Loop",
   "bottom.loopLabel": "Toggle loop playback",
   "bottom.loopRangeClear": "Clear cycle range",

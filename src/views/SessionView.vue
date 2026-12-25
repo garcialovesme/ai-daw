@@ -9,7 +9,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ArrowUturnLeftIcon, CameraIcon, PlusIcon } from "@heroicons/vue/24/outline";
+import { CameraIcon, PlusIcon } from "@heroicons/vue/24/outline";
 import ContextMenu from "@/components/common/ContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenu";
 import Md3Select from "@/components/common/Md3Select.vue";
@@ -464,13 +464,14 @@ function onKey(e: KeyboardEvent): void {
   <div class="session" dir="ltr">
     <div class="toolbar">
       <span class="tool-label">{{ i18n.t("session.quantize") }}</span>
-      <Md3Select
-        class="quantize"
-        :model-value="quantizeId"
-        :options="quantizeOptions"
-        :label="i18n.t('session.quantize')"
-        @select="chooseQuantize"
-      />
+      <div class="quantize">
+        <Md3Select
+          :model-value="quantizeId"
+          :options="quantizeOptions"
+          :label="i18n.t('session.quantize')"
+          @select="chooseQuantize"
+        />
+      </div>
       <button
         class="tool"
         :disabled="session.sounding.length === 0"
@@ -479,16 +480,6 @@ function onKey(e: KeyboardEvent): void {
       >
         <CameraIcon />
         {{ i18n.t("session.capture") }}
-      </button>
-      <button
-        class="tool back"
-        :class="{ on: meters.sessionEngaged }"
-        :disabled="!meters.sessionEngaged"
-        :title="i18n.t('session.backHint')"
-        @click="session.backToArrangement()"
-      >
-        <ArrowUturnLeftIcon />
-        {{ i18n.t("session.back") }}
       </button>
     </div>
 
@@ -660,25 +651,30 @@ function onKey(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 8px;
   border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.4);
 }
 .tool-label {
+  white-space: nowrap;
   font-size: 12px;
   color: rgb(var(--md-on-surface-variant));
 }
 .quantize {
   width: 104px;
 }
+.quantize :deep(.md3-select) {
+  height: 24px;
+}
 .tool {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 3px;
+  white-space: nowrap;
   background-color: rgb(var(--md-on-surface) / 0.08);
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -694,13 +690,6 @@ function onKey(e: KeyboardEvent): void {
 .tool svg {
   width: 14px;
   height: 14px;
-}
-.tool.back {
-  margin-inline-start: auto;
-}
-.tool.back.on {
-  background-color: rgb(var(--md-primary));
-  color: rgb(var(--md-on-primary));
 }
 
 /* One scroll container; heads, footers and the scene column stay in place. */

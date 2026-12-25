@@ -70,7 +70,7 @@ const events = useEngineEventsStore();
   font-size: 10px;
   letter-spacing: 0.6px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
 }
@@ -93,7 +93,7 @@ const events = useEngineEventsStore();
   line-height: 1.45;
   word-break: break-all;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
 }

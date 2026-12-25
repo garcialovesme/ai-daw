@@ -508,7 +508,7 @@ onUnmounted(() => {
   justify-content: center;
   padding: 0;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

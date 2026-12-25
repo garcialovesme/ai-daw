@@ -807,6 +807,8 @@ const ko: Record<string, string> = {
   "bottom.pauseLabel": "일시정지",
   "bottom.stop": "정지 및 되감기",
   "bottom.stopLabel": "정지",
+  "bottom.bufferSize": "버퍼 크기(샘플)",
+  "bottom.loadHint": "오디오 엔진 부하 · 버퍼 {frames}({latency}) · 지연된 블록: {late}. 클릭하여 변경.",
   "bottom.loop": "루프",
   "bottom.loopLabel": "루프 재생 전환",
   "bottom.loopRangeClear": "사이클 범위 지우기",

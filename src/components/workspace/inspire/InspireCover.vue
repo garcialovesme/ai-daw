@@ -207,7 +207,7 @@ const art = computed(() => {
   width: var(--cover-play, 32px);
   height: var(--cover-play, 32px);
   margin: calc(var(--cover-play, 32px) / -2) 0 0 calc(var(--cover-play, 32px) / -2);
-  border-radius: 999px;
+  border-radius: 3px;
   color: #fff;
   background-color: rgb(0 0 0 / 0.42);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);

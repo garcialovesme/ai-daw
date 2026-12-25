@@ -505,7 +505,7 @@ onUnmounted(() => stop?.());
   height: 28px;
   padding: 0 12px;
   border: none;
-  border-radius: 7px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   font: inherit;
   font-size: 11.5px;
@@ -519,17 +519,17 @@ onUnmounted(() => stop?.());
     color var(--md-dur-effects-default) var(--md-spring-effects-default);
 }
 .kind-btn:first-child {
-  border-radius: 14px 7px 7px 14px;
+  border-radius: 3px;
 }
 .kind-btn:last-child {
-  border-radius: 7px 14px 14px 7px;
+  border-radius: 3px;
 }
 .kind-btn:hover:not(.on) {
   color: rgb(var(--md-on-surface));
   filter: brightness(1.06);
 }
 .kind-btn.on {
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-weight: 600;
@@ -561,7 +561,7 @@ onUnmounted(() => stop?.());
   margin: 0 12px 8px;
   padding: 8px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 .voice-name {
@@ -588,7 +588,7 @@ onUnmounted(() => stop?.());
   cursor: pointer;
   font: inherit;
   border: 1px solid rgb(var(--md-outline-variant) / 0.75);
-  border-radius: 9px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -609,7 +609,7 @@ onUnmounted(() => stop?.());
   color: rgb(var(--md-on-surface));
 }
 .chip.active {
-  border-radius: 999px;
+  border-radius: 3px;
   border-color: transparent;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
@@ -639,7 +639,7 @@ onUnmounted(() => stop?.());
   width: 100%;
   box-sizing: border-box;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 10px;
+  border-radius: 3px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -651,7 +651,7 @@ onUnmounted(() => stop?.());
   box-sizing: border-box;
   padding: 8px 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: var(--app-card);
   color: rgb(var(--md-on-surface));
   font-family: inherit;
@@ -714,7 +714,7 @@ onUnmounted(() => stop?.());
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -742,7 +742,7 @@ onUnmounted(() => stop?.());
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

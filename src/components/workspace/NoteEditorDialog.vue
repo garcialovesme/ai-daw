@@ -881,7 +881,7 @@ async function applyActive(): Promise<void> {
   min-width: 0;
   padding: 6px 9px;
   border: none;
-  border-radius: 8px;
+  border-radius: 3px;
   outline: none;
   font-family: inherit;
   font-size: 12px;
@@ -905,7 +905,7 @@ async function applyActive(): Promise<void> {
 
 .preview {
   padding: 8px 10px 6px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-lowest));
 }
 .preview svg {

@@ -1,12 +1,8 @@
 <script setup lang="ts">
-/**
- * 应用外壳：左侧音轨栏（全高，与顶栏融合）+ 右侧区域（顶栏 + [工作区 | 右侧面板]）+ 底部传输条。
- * 顶栏横跨"工作区 + 右侧面板"两列，因此它的最右端**永远等于窗口最右端**——
- * 面板开关按钮固定放在那里，展开/收起时鼠标不用移动。
- */
+/** 应用外壳：顶栏、传输条，下面是 [左栏 | 工作区 | 右侧面板]。 */
 import TopBar from "./TopBar.vue";
 import TopProgressBar from "./TopProgressBar.vue";
-import BottomBar from "./BottomBar.vue";
+import TransportBar from "./TransportBar.vue";
 import WindowControls from "./WindowControls.vue";
 import DevDrawer from "./DevDrawer.vue";
 import ToolDock from "./ToolDock.vue";
@@ -38,41 +34,32 @@ const showWindowControls = isTauri() && (isWindows() || isLinux());
     <!-- 窗口按钮：固定在窗口右上角，独立于各栏布局 -->
     <WindowControls v-if="showWindowControls" class="win-layer" />
 
+    <TopBar
+      @import="emit('import')"
+      @import-audio="emit('importAudio')"
+      @new="emit('new')"
+      @history="emit('history')"
+      @save="emit('save')"
+      @save-as="emit('saveAs')"
+      @export="emit('export')"
+      @rename="emit('rename')"
+      @shortcuts="emit('shortcuts')"
+    />
+    <TransportBar :ai-active="aiActive" />
+
     <div class="app-body">
-      <!-- 左侧音轨栏：从窗口最顶端开始，与顶栏融为一体 -->
+      <!-- 长任务进度条（导入 / 导出共用）：绝对定位，不占布局 -->
+      <TopProgressBar v-bind="jobBar" />
+
       <slot name="left" />
-
-      <!-- 顶栏横跨"工作区 + 右侧面板"，保证其右端始终是窗口右端 -->
-      <div class="app-stack">
-        <TopBar
-          @import="emit('import')"
-          @import-audio="emit('importAudio')"
-          @new="emit('new')"
-          @history="emit('history')"
-          @save="emit('save')"
-          @save-as="emit('saveAs')"
-          @export="emit('export')"
-          @rename="emit('rename')"
-          @shortcuts="emit('shortcuts')"
-        />
-
-        <!-- 长任务进度条（导入 / 导出共用）：绝对定位贴住顶栏下边缘，不占布局 -->
-        <TopProgressBar v-bind="jobBar" />
-
-        <div class="app-row">
-          <main class="app-main">
-            <slot />
-            <DevDrawer />
-            <!-- 浮动工具岛：中栏右下角的鼠标模式 + 底部窗格开关 -->
-            <ToolDock />
-          </main>
-
-          <slot name="right" />
-        </div>
-      </div>
+      <main class="app-main">
+        <slot />
+        <DevDrawer />
+        <!-- 浮动工具岛：中栏右下角的鼠标模式 + 底部窗格开关 -->
+        <ToolDock />
+      </main>
+      <slot name="right" />
     </div>
-
-    <BottomBar :ai-active="aiActive" />
   </div>
 </template>
 
@@ -97,23 +84,11 @@ const showWindowControls = isTauri() && (isWindows() || isLinux());
   position: absolute;
   top: 0;
   right: 10px;
-  height: 52px;
+  height: 38px;
   z-index: 60;
 }
 .app-body {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-}
-.app-stack {
   position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.app-row {
   flex: 1;
   min-height: 0;
   min-width: 0;

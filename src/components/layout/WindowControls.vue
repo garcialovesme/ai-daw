@@ -116,13 +116,13 @@ onUnmounted(() => {
 }
 .window-control-btn {
   width: 34px;
-  height: 34px;
+  height: 28px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

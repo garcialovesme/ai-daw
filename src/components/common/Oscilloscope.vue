@@ -88,7 +88,7 @@ watch(() => JSON.stringify(props.params), draw);
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 20px;
+  border-radius: 6px;
   background-color: rgb(var(--md-scrim) / 0.55);
   border: 1px solid rgb(var(--md-outline-variant) / 0.45);
   overflow: hidden;

@@ -2144,7 +2144,7 @@ onUnmounted(() => {
   position: absolute;
   top: 8px;
   bottom: 8px;
-  border-radius: 12px;
+  border-radius: 3px;
   border: 2px dashed hsl(var(--track-hue) var(--track-clip-edge-s) var(--track-clip-edge-l));
   background-color: hsl(var(--track-hue) var(--track-ghost-s) var(--track-ghost-l) / 0.22);
   pointer-events: none;
@@ -2153,7 +2153,7 @@ onUnmounted(() => {
   position: absolute;
   top: 8px;
   bottom: 8px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: hsl(var(--track-hue) var(--track-clip-bg-s) var(--track-clip-bg-l));
   border: 1px solid hsl(var(--track-hue) var(--track-clip-edge-s) var(--track-clip-edge-l) / 0.9);
   box-shadow: var(--md-elevation-1);
@@ -2261,7 +2261,7 @@ onUnmounted(() => {
   position: relative;
   width: min(430px, 100%);
   padding: 18px 22px 14px;
-  border-radius: 26px;
+  border-radius: 6px;
   text-align: center;
   background-color: rgb(var(--md-surface-container-high) / 0.95);
   -webkit-backdrop-filter: blur(16px);
@@ -2282,7 +2282,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -2326,7 +2326,7 @@ onUnmounted(() => {
   height: 34px;
   padding: 0 14px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface));
   font-family: inherit;
@@ -2368,7 +2368,7 @@ onUnmounted(() => {
   margin-top: 10px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-muted));
   font-family: inherit;

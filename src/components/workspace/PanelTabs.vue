@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
  * 面板标签栏：标签 + 「+」打开选择器。
- * 作为顶栏的一部分渲染（与顶栏同一行），不再单独占一行。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import {
@@ -213,7 +212,7 @@ onUnmounted(() => {
   left: 0;
   top: 0;
   bottom: 0;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   pointer-events: none;
   will-change: transform, width;
@@ -227,9 +226,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 6px 0 10px;
-  border-radius: 10px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 3px;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
   white-space: nowrap;
@@ -262,7 +261,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   opacity: 0.5;
@@ -276,14 +275,14 @@ onUnmounted(() => {
   background-color: rgb(var(--md-on-surface) / 0.12);
 }
 .tab-add {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -312,7 +311,7 @@ onUnmounted(() => {
   z-index: 60;
   width: 236px;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.4);
   box-shadow: var(--md-elevation-3);
@@ -331,7 +330,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -369,7 +368,7 @@ onUnmounted(() => {
 .picker-badge {
   font-size: 10px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   flex: 0 0 auto;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-muted));

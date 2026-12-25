@@ -46,7 +46,7 @@ const hint = computed(() => {
   height: 19px;
   margin-left: 6px;
   padding: 0 7px 0 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.2px;

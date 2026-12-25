@@ -807,6 +807,8 @@ const ar: Record<string, string> = {
   "bottom.pauseLabel": "إيقاف مؤقت",
   "bottom.stop": "إيقاف وإرجاع إلى البداية",
   "bottom.stopLabel": "إيقاف",
+  "bottom.bufferSize": "حجم المخزن المؤقت (عينات)",
+  "bottom.loadHint": "حمل محرك الصوت · المخزن {frames} ({latency}) · كتل متأخرة: {late}. انقر لتغيير المخزن.",
   "bottom.loop": "حلقة",
   "bottom.loopLabel": "تبديل تشغيل الحلقة",
   "bottom.loopRangeClear": "مسح نطاق الحلقة",

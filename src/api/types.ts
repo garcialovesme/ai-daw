@@ -747,6 +747,8 @@ export interface TransportSnapshot {
    * 播放照常按实时节奏走，声音通过 `/audio` 送到浏览器。
    */
   virtual_output: boolean;
+  /** Requested device block size, in frames. */
+  buffer_frames: number;
 }
 
 /** 混音通道的四个参数（推子/声像/静音/独奏一次给全，避免多次往返）。 */

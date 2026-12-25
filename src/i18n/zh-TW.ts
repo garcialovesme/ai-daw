@@ -807,6 +807,8 @@ const zhTW: Record<string, string> = {
   "bottom.pauseLabel": "暫停",
   "bottom.stop": "停止並回到起點",
   "bottom.stopLabel": "停止",
+  "bottom.bufferSize": "緩衝區大小（取樣）",
+  "bottom.loadHint": "音訊引擎負載 · 緩衝區 {frames}（{latency}）· 逾時區塊：{late}。點擊變更緩衝區。",
   "bottom.loop": "循環",
   "bottom.loopLabel": "循環播放",
   "bottom.loopRangeClear": "取消循環範圍",

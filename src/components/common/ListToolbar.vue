@@ -146,7 +146,7 @@ defineExpose({ focusSearch });
   height: 34px;
   padding: 0 10px 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container));
 }
 .search:focus-within {
@@ -176,7 +176,7 @@ defineExpose({ focusSearch });
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -193,7 +193,7 @@ defineExpose({ focusSearch });
   height: 28px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;
@@ -231,7 +231,7 @@ defineExpose({ focusSearch });
   height: 26px;
   padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -244,13 +244,13 @@ defineExpose({ focusSearch });
     color var(--md-dur-effects-default) var(--md-spring-effects-default);
 }
 .seg-btn:first-child {
-  border-radius: 13px 6px 6px 13px;
+  border-radius: 3px;
 }
 .seg-btn:last-child {
-  border-radius: 6px 13px 13px 6px;
+  border-radius: 3px;
 }
 .seg-btn.on {
-  border-radius: 13px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-weight: 600;

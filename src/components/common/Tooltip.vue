@@ -58,7 +58,7 @@ onUnmounted(clearTimer);
   position: absolute;
   z-index: 90;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: 3px;
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;

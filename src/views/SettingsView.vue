@@ -2599,7 +2599,7 @@ onUnmounted(() => {
   height: 40px;
   padding: 0 12px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 14px;
@@ -2616,7 +2616,7 @@ onUnmounted(() => {
   color: rgb(var(--md-on-surface));
 }
 .back:active {
-  border-radius: 12px;
+  border-radius: 3px;
   transform: scale(0.97);
 }
 .back:focus-visible {
@@ -2641,7 +2641,7 @@ onUnmounted(() => {
   min-height: 52px;
   padding: 6px 14px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 6px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   text-align: start;
@@ -2657,7 +2657,7 @@ onUnmounted(() => {
   color: rgb(var(--md-on-surface));
 }
 .nav-item:active {
-  border-radius: 12px;
+  border-radius: 3px;
   transform: scale(0.98);
 }
 .nav-item:focus-visible {
@@ -2665,7 +2665,7 @@ onUnmounted(() => {
   outline-offset: 1px;
 }
 .nav-item.on {
-  border-radius: 26px;
+  border-radius: 6px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
 }
@@ -2675,7 +2675,7 @@ onUnmounted(() => {
   top: 50%;
   width: 3.5px;
   height: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   transform: translateY(-50%);
   opacity: 0;
@@ -2755,17 +2755,17 @@ onUnmounted(() => {
 .card > .probe {
   background-color: var(--app-inset);
   border: 1px solid rgb(var(--md-outline-variant) / 0.22);
-  border-radius: 6px;
+  border-radius: 3px;
   padding-left: 18px;
   padding-right: 18px;
 }
 .card > :first-child {
-  border-top-left-radius: 22px;
-  border-top-right-radius: 22px;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
 }
 .card > :last-child {
-  border-bottom-left-radius: 22px;
-  border-bottom-right-radius: 22px;
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
 }
 .row {
   display: flex;
@@ -2811,7 +2811,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 8px 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: var(--app-card);
   color: rgb(var(--md-on-surface));
   font-family: inherit;
@@ -2877,7 +2877,7 @@ onUnmounted(() => {
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 3px;
   padding: 0;
   cursor: pointer;
   box-shadow: var(--md-elevation-1);
@@ -2896,13 +2896,13 @@ onUnmounted(() => {
   outline-offset: 2px;
 }
 .swatch.on {
-  border-radius: 11px;
+  border-radius: 3px;
 }
 .swatch.on::after {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: 14px;
+  border-radius: 3px;
   border: 2px solid rgb(var(--md-primary));
 }
 
@@ -2953,7 +2953,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-size: 12.5px;
@@ -2970,7 +2970,7 @@ onUnmounted(() => {
   filter: brightness(1.06);
 }
 .scan-btn:active:not(:disabled) {
-  border-radius: 10px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .scan-btn.primary {
@@ -3044,7 +3044,7 @@ onUnmounted(() => {
   cursor: pointer;
   padding-left: 8px;
   padding-right: 8px;
-  border-radius: 12px;
+  border-radius: 3px;
   transition: background-color 0.14s ease;
 }
 .provider-row:hover {
@@ -3067,7 +3067,7 @@ onUnmounted(() => {
   height: 17px;
   margin-left: 6px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.14);
   color: rgb(var(--md-primary));
   font-size: 10px;
@@ -3103,7 +3103,7 @@ onUnmounted(() => {
 /* ---- 自动更新 ---- */
 .update-progress {
   height: 4px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-outline-variant) / 0.4);
   overflow: hidden;
 }

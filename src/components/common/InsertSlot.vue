@@ -62,7 +62,7 @@ const title = computed(() =>
   min-width: 0;
   height: 18px;
   padding: 0 3px;
-  border-radius: 6px;
+  border-radius: 3px;
   background-color: rgb(var(--md-on-surface) / 0.05);
 }
 .insert.off {

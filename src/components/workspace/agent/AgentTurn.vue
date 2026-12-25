@@ -242,7 +242,7 @@ const showProcess = computed(() => hasProcess.value || props.turn.status !== "do
 .turn-error {
   margin: 6px 0 0;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error) / 0.08);
   color: rgb(var(--md-error));
   font-size: 12px;

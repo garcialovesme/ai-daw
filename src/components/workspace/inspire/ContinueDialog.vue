@@ -165,7 +165,7 @@ function confirm(): void {
   height: 30px;
   padding: 0 14px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 12.5px;
@@ -206,7 +206,7 @@ function confirm(): void {
   height: 40px;
   padding: 0 4px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest) / 0.55);
 }
 .step {
@@ -216,7 +216,7 @@ function confirm(): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

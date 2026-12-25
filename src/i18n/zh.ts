@@ -843,6 +843,8 @@ const zh: Record<string, string> = {
   "bottom.pauseLabel": "暂停",
   "bottom.stop": "停止并回到起点",
   "bottom.stopLabel": "停止",
+  "bottom.bufferSize": "缓冲区大小（采样）",
+  "bottom.loadHint": "音频引擎负载 · 缓冲区 {frames}（{latency}）· 超时块：{late}。点击更改缓冲区。",
   "bottom.loop": "循环",
   "bottom.loopLabel": "循环播放",
   "bottom.loopRangeClear": "取消循环范围",

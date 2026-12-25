@@ -1,25 +1,9 @@
 <script setup lang="ts">
 /**
- * 底部条：**两翼 + 正中播放键**。
- *
- * 结构上只有三个 flex 直接子项：左翼、播放键、右翼。两翼都是 `flex: 1 1 0`——
- * 基数为 0、增长相同，所以两翼宽度**永远相等**，播放键作为中间项被钉在底栏中线上，
- * 与两翼各塞了多少控件无关（不再靠"左右按钮数量相等"这种脆弱前提）。
- *
- * 两翼内部又是**贴住播放键**排布（左翼 `flex-end`、右翼 `flex-start`），于是底栏读作
- * 一整条连续的控件带：左边是编辑 / 设备 / 工程读数，中间是传输，右边是时间与节拍。
- * 富余空间只留在两端的外缘，不会再在"循环"和"时间读数"之间凭空裂出一道缝。
- *
- * 分组（用 1px 竖线隔开）：
- * - 左翼：撤销 / 重做 ｜ 录音模式 + 输入设备 ｜ 工程小节数 ｜ 回到起点 + 录音；
- * - 中：播放 / 暂停；
- * - 右翼：停止 + 循环（+ 循环范围）｜ 位置读数 ｜ 输出设备 ｜ 拍号 / BPM / 节拍器 ｜ AI 忙碌提示 / 离线重试。
- *
- * 输入设备在左、输出设备在右：既是「进 → 出」的直觉，也让两翼宽度接近，
- * 播放键居中时两侧留下的空桨不至于一边倒（左翼内容原本比右翼重得多）。
- *
- * 只在"有事要说"时才出现的状态：AI 忙碌胶囊（空闲时整块不渲染）、音频离线重试按钮。
- * 采样率、实时/离线这类常驻信息不进底栏——设备提示里已有规格，设置页也有。
+ * Transport bar, below the title bar:
+ * - left: undo, tempo, time signature, metronome;
+ * - centre: position, transport buttons, loop;
+ * - right: recording source, output device, engine load.
  *
  * 传输直接调用 `transport` store：实时播放走原生音频线程，设备不可用时自动降级为
  * 离线试听，两种模式下这些按钮的行为完全一致。
@@ -53,15 +37,21 @@ import { useMidiStore } from "@/stores/midi";
 import { useProjectStore } from "@/stores/project";
 import { useSelectionStore } from "@/stores/selection";
 import { useTimelineStore } from "@/stores/timeline";
-import { useTransportStore } from "@/stores/transport";
+import { useMetersStore } from "@/stores/meters";
+import { useSessionStore } from "@/stores/session";
+import { BUFFER_SIZES, useTransportStore } from "@/stores/transport";
+import MenuButton from "@/components/common/MenuButton.vue";
+import type { MenuSection } from "@/components/common/menu";
 import { useI18n } from "@/i18n";
-import { barBeatAt, beatsToSeconds, meterAt, tempoAt } from "@/utils/tempo";
+import { barBeatAt, beatsToSeconds, meterAt, meterBeatAt, tempoAt } from "@/utils/tempo";
 import type { SegmentedOption } from "@/components/common/segmented";
 
 const props = defineProps<{ aiActive: boolean }>();
 
 const store = useProjectStore();
 const transport = useTransportStore();
+const meters = useMetersStore();
+const session = useSessionStore();
 const timeline = useTimelineStore();
 const layout = useLayoutStore();
 const selection = useSelectionStore();
@@ -74,7 +64,7 @@ const route = useRoute();
 /** 录音目标轨道：选中轨道，否则首轨。 */
 const recordTrack = computed(() => selection.track?.id ?? store.project?.tracks[0]?.id ?? null);
 
-/** 底栏录音模式小开关：音频 / MIDI。录制中只锁住显示，不影响正在进行的这一次。 */
+/** 传输条录音模式小开关：音频 / MIDI。录制中只锁住显示，不影响正在进行的这一次。 */
 const recordModeOptions = computed<SegmentedOption[]>(() => [
   {
     value: "audio",
@@ -192,12 +182,13 @@ async function onStop(): Promise<void> {
 }
 
 onMounted(async () => {
+  meters.watchEngine();
   // 只拉设备列表，**不自动打开输入流**：麦克风只在用户显式选设备或开始录音时才被占用。
   // MIDI 端口相反：它不涉及隐私、也不抢独占设备，选过的端口启动时就自动接回来。
   await Promise.all([
     transport.refreshInputDevices(),
     transport.refreshOutputDevices(),
-    // MIDI 枚举 / 订阅失败不该拦住电平表与底栏其余功能。
+    // MIDI 枚举 / 订阅失败不该拦住电平表与传输条其余功能。
     midi.init().catch(() => {}),
   ]);
   // 电平表轮询：只在底部条存在时跑。输入流没开 / 没在播放时 store 会直接归零，不发 IPC。
@@ -207,6 +198,8 @@ onMounted(async () => {
   }, 120);
 });
 onUnmounted(() => {
+  meters.unwatchEngine();
+  if (lateTimer !== null) window.clearTimeout(lateTimer);
   if (levelTimer !== null) window.clearInterval(levelTimer);
   midi.dispose();
 });
@@ -248,19 +241,13 @@ function onTimeSignature(num: number, den: number): void {
 /** 播放头是否正对准某个关键点（显示徽标）。 */
 const onKeyframe = computed(() => store.keyframeAt(atBeat.value) !== null);
 
-/** 工程内容长度（小节）。 */
-const bars = computed(() => {
-  const beats = timeline.contentBeats;
-  if (beats <= 0) return 0;
-  // 内容占的是 `[0, beats)`：正好收在小节线上时，**那条线属于下一小节的开头、不算占用**
-  // （12 小节整的片段必须读 12，不是 13）。所以看的是「最后一个被占用的瞬间」落在第几小节。
-  return barBeatAt(Math.max(0, beats - 1e-9), settings.value).bar;
-});
-
-/** 当前位置（小节.拍），随实时位置推进，按分段读数。 */
+/** 当前位置（小节.拍.十六分之一），随实时位置推进，按分段读数。 */
 const positionText = computed(() => {
-  const p = barBeatAt(transport.positionBeats, settings.value);
-  return `${p.bar}.${p.beatInBar}`;
+  // A hair forward, so that a position exactly on a beat does not read as the one before.
+  const beat = transport.positionBeats + 1e-6;
+  const p = barBeatAt(beat, settings.value);
+  const sixteenth = Math.floor((beat % meterBeatAt(beat, settings.value)) * 4) + 1;
+  return `${p.bar}. ${p.beatInBar}. ${sixteenth}`;
 });
 
 /**
@@ -271,22 +258,16 @@ const positionText = computed(() => {
  */
 const positionSeconds = computed(() => beatsToSeconds(transport.positionBeats, settings.value));
 
-/** 时 / 分 / 秒三段（分秒补零，小时不补：超过一小时才占位，读数仍是等宽对齐）。 */
-const timeParts = computed(() => {
+/** 分:秒，超过一小时才带小时。 */
+const timeText = computed(() => {
   const total = Math.max(0, Math.floor(positionSeconds.value));
-  return {
-    hours: Math.floor(total / 3600),
-    minutes: String(Math.floor(total / 60) % 60).padStart(2, "0"),
-    seconds: String(total % 60).padStart(2, "0"),
-  };
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const hours = Math.floor(total / 3600);
+  const rest = `${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+  return hours > 0 ? `${hours}:${rest}` : rest;
 });
 
-/** 纯文本形式（tooltip / aria 用）。 */
-const timeText = computed(
-  () => `${timeParts.value.hours}:${timeParts.value.minutes}:${timeParts.value.seconds}`,
-);
-
-/** 读数的完整说明：时间 + 小节.拍（底栏只放时间，小节读数留给 tooltip）。 */
+/** 读数的完整说明：时间 + 小节.拍。 */
 const timeHint = computed(() =>
   i18n.t("bottom.timeTitle", { time: timeText.value, bar: positionText.value }),
 );
@@ -305,8 +286,6 @@ const cardLoading = computed(
   () => cardTarget.value !== null && inspire.loadingId === cardTarget.value.id,
 );
 const isPlaying = computed(() => (inInspire.value ? inspire.focusedPlaying : transport.playing));
-/** 工程走带自己的播放态。时间读数只跟它走——卡片试听不是工程播放，读数不该亮。 */
-const transportPlaying = computed(() => transport.playing);
 /** 播放键的 tooltip：同步到卡片时把歌名带上，明确「按下去动的是哪一首」。 */
 const playHint = computed(() => {
   const base = isPlaying.value ? i18n.t("bottom.pause") : i18n.t("bottom.play");
@@ -339,7 +318,7 @@ async function clearLoopRange(): Promise<void> {
 }
 
 /**
- * AI 胶囊文案：只在代理真的在写的时候出现（空闲时整块不渲染，底栏不留常驻状态灯）。
+ * AI 胶囊文案：只在代理真的在写的时候出现（空闲时整块不渲染，传输条不留常驻状态灯）。
  */
 const aiText = computed(() => {
   const agent = aiEvents.activeAgent();
@@ -365,6 +344,49 @@ const offlineHint = computed(() =>
   }),
 );
 
+// ---- Engine load ----
+
+const loadOpen = ref(false);
+/** Share of the block time spent rendering (0..1). */
+const load = computed(() => Math.min(1, meters.engine?.average ?? 0));
+
+/** Some block was late within the last seconds. */
+const lateBlocks = ref(false);
+let lateTimer: number | null = null;
+watch(
+  () => meters.engine?.overruns,
+  (count, before) => {
+    if (count === undefined || before === undefined || count <= before) return;
+    lateBlocks.value = true;
+    if (lateTimer !== null) window.clearTimeout(lateTimer);
+    lateTimer = window.setTimeout(() => (lateBlocks.value = false), 3000);
+  },
+);
+
+function latencyMs(frames: number): string {
+  return `${((frames / transport.effectiveSampleRate) * 1000).toFixed(1)} ms`;
+}
+
+const loadHint = computed(() =>
+  i18n.t("bottom.loadHint", {
+    frames: transport.bufferFrames,
+    latency: latencyMs(transport.bufferFrames),
+    late: meters.engine?.overruns ?? 0,
+  }),
+);
+
+const bufferSections = computed<MenuSection[]>(() => [
+  {
+    title: i18n.t("bottom.bufferSize"),
+    items: BUFFER_SIZES.map((frames) => ({
+      id: String(frames),
+      label: String(frames),
+      hint: latencyMs(frames),
+      checked: frames === transport.bufferFrames,
+    })),
+  },
+]);
+
 /** 是否有一次「重试音频」请求在途：用于合并重复点击。 */
 const retrying = ref(false);
 
@@ -384,13 +406,9 @@ function onRetryAudio(): void {
 </script>
 
 <template>
-  <footer class="bottom-bar" data-tour="transport" dir="ltr">
-    <!--
-      左翼：编辑历史 → 录音输入 → 输出 → 工程读数 → 传输左簇。
-      `flex-end` 让它**贴住播放键**，富余空间全部留给窗口左缘。
-    -->
+  <header class="transport-bar" data-tour="transport" dir="ltr">
     <div class="flank left">
-      <Tooltip :text="i18n.t('bottom.undo')" place="above" align="center">
+      <Tooltip :text="i18n.t('bottom.undo')" align="center">
         <button
           class="t-btn"
           :disabled="store.undoDepth === 0"
@@ -400,7 +418,7 @@ function onRetryAudio(): void {
           <ArrowUturnLeftIcon class="w-[17px] h-[17px]" />
         </button>
       </Tooltip>
-      <Tooltip :text="i18n.t('bottom.redo')" place="above" align="center">
+      <Tooltip :text="i18n.t('bottom.redo')" align="center">
         <button
           class="t-btn"
           :disabled="store.redoDepth === 0"
@@ -410,19 +428,139 @@ function onRetryAudio(): void {
           <ArrowUturnRightIcon class="w-[17px] h-[17px]" />
         </button>
       </Tooltip>
-
       <span class="t-sep" />
-
+      <NumberField v-model="tempo" :min="20" :max="300" label="BPM" />
+      <TimeSignatureField :num="timeSigNum" :den="timeSigDen" @change="onTimeSignature" />
+      <Tooltip :text="i18n.t('bottom.metronome')" align="center">
+        <button
+          class="t-btn"
+          :class="{ on: transport.metronome }"
+          :aria-pressed="transport.metronome"
+          :aria-label="i18n.t('bottom.metronomeLabel')"
+          @click="transport.setMetronome(!transport.metronome)"
+        >
+          <MetronomeIcon />
+        </button>
+      </Tooltip>
       <span v-if="onKeyframe" class="keyframe-pill" :title="i18n.t('bottom.keyframeHint')">
         {{ i18n.t("bottom.keyframe") }}
       </span>
+    </div>
 
-      <!--
-        输入组：录音模式 + 输入设备。模式决定这一块是「麦克风 + 电平」还是「MIDI 端口」，
-        两者必须挨着才读得懂，所以合成一组。窄窗口只藏设备下拉，模式开关留着。
-      -->
+    <div class="core">
+      <Tooltip :text="timeHint">
+        <span class="position" role="timer" :aria-label="timeHint">
+          <span class="bars tabular">{{ positionText }}</span>
+          <span class="time tabular">{{ timeText }}</span>
+        </span>
+      </Tooltip>
+      <Tooltip :text="i18n.t('bottom.toStart')" align="center">
+        <button class="t-btn" :aria-label="i18n.t('bottom.toStartLabel')" @click="transport.rewind()">
+          <BackwardIcon class="w-[17px] h-[17px]" />
+        </button>
+      </Tooltip>
+      <Tooltip
+        class="play-tip"
+        :text="playHint"
+     
+        align="center"
+      >
+        <button
+          class="play-btn"
+          :class="{ playing: isPlaying }"
+          :aria-label="isPlaying ? i18n.t('bottom.pauseLabel') : i18n.t('bottom.playLabel')"
+          @click="onTogglePlay"
+        >
+          <ArrowPathIcon v-if="cardLoading" class="w-[18px] h-[18px] spin" />
+          <PauseIcon v-else-if="isPlaying" class="w-[18px] h-[18px]" />
+          <PlayIcon v-else class="w-[20px] h-[20px]" />
+        </button>
+      </Tooltip>
+      <Tooltip :text="i18n.t('bottom.stop')" align="center">
+        <button class="t-btn" :aria-label="i18n.t('bottom.stopLabel')" @click="onStop">
+          <StopIcon class="w-[17px] h-[17px]" />
+        </button>
+      </Tooltip>
+      <Tooltip :text="recordHint" align="center">
+        <button
+          class="rec-btn"
+          :class="{ on: transport.recording, midi: transport.recordMode === 'midi' }"
+          :disabled="recordTrack === null"
+          :aria-pressed="transport.recording"
+          :aria-label="
+            transport.recording
+              ? i18n.t('bottom.recordStopLabel')
+              : transport.recordMode === 'midi'
+                ? i18n.t('bottom.recordMidi')
+                : i18n.t('bottom.recordLabel')
+          "
+          @click="onToggleRecord"
+        >
+          <span class="rec-dot" />
+        </button>
+      </Tooltip>
+      <Tooltip :text="i18n.t('bottom.loop')" align="center">
+        <button
+          class="t-btn"
+          :class="{ on: transport.loop }"
+          :aria-pressed="transport.loop"
+          :aria-label="i18n.t('bottom.loopLabel')"
+          @click="transport.setLoop(!transport.loop)"
+        >
+          <ArrowPathIcon class="w-[17px] h-[17px]" />
+        </button>
+      </Tooltip>
+      <Tooltip
+        v-if="transport.hasLoopRange"
+        :text="i18n.t('bottom.loopRangeClear')"
+       
+        align="center"
+      >
+        <button class="range-pill" :aria-label="i18n.t('bottom.loopRangeClear')" @click="clearLoopRange">
+          <span class="tabular">{{ transport.loopRangeLabel }}</span>
+          <XMarkIcon class="w-[12px] h-[12px]" />
+        </button>
+      </Tooltip>
+      <Tooltip v-if="meters.sessionEngaged" :text="i18n.t('session.backHint')">
+        <button class="back-pill" @click="session.backToArrangement()">
+          <ArrowUturnLeftIcon class="w-[12px] h-[12px]" />
+          {{ i18n.t("session.back") }}
+        </button>
+      </Tooltip>
+    </div>
+
+    <div class="flank right">
+      <span v-if="isAiActive || isPreview || isVirtualOutput" class="status">
+        <!-- 代理在写时才出现；空闲态不占位、不发光，传输条不留常驻状态灯。 -->
+        <Tooltip v-if="isAiActive" :text="aiHint" align="end">
+          <span class="ai-pill">
+            <span class="dot" />
+            <span class="ai-text">{{ aiText }}</span>
+          </span>
+        </Tooltip>
+
+        <!-- 没有声卡时说明「本机不出声、网页端能听」：位置照常走，但别让人以为设备坏了。 -->
+        <Tooltip v-if="isVirtualOutput" :text="i18n.t('bottom.virtualClockHint')" align="end">
+          <button class="audio-retry" :aria-label="i18n.t('bottom.retryAudio')" @click="onRetryAudio">
+            <SpeakerWaveIcon class="w-[13px] h-[13px]" />
+            {{ i18n.t("bottom.virtualClock") }}
+          </button>
+        </Tooltip>
+
+        <!-- 实时可用时这里什么都没有；离线才长出可点的重试按钮（原因在 tooltip 里）。 -->
+        <Tooltip v-if="isPreview" :text="offlineHint" align="end">
+          <button class="audio-retry" :aria-label="i18n.t('bottom.retryAudio')" @click="onRetryAudio">
+            <ArrowPathIcon class="w-[13px] h-[13px]" />
+            {{
+              transport.previewPreparing
+                ? i18n.t("bottom.preparingPreview")
+                : i18n.t("bottom.offline")
+            }}
+          </button>
+        </Tooltip>
+      </span>
       <div class="input-group">
-        <Tooltip :text="i18n.t('bottom.recordModeHint')" place="above" align="center">
+        <Tooltip :text="i18n.t('bottom.recordModeHint')" align="center">
           <Md3Segmented
             v-model="recordMode"
             :options="recordModeOptions"
@@ -436,7 +574,7 @@ function onRetryAudio(): void {
           v-if="transport.recordMode === 'audio'"
           class="device-tip"
           :text="i18n.t('bottom.recordLevel')"
-          place="above"
+         
           align="center"
         >
           <span class="device-block" :class="{ idle: !transport.inputActive }">
@@ -459,7 +597,7 @@ function onRetryAudio(): void {
           v-else
           class="device-tip"
           :text="i18n.t('midi.inputLabel')"
-          place="above"
+         
           align="center"
         >
           <span
@@ -477,140 +615,10 @@ function onRetryAudio(): void {
           </span>
         </Tooltip>
       </div>
-
-      <span class="t-sep" />
-
-      <span class="readout">
-        <span class="strong tabular">{{ bars }}</span>
-        <span class="readout-label">{{ i18n.t("bottom.bar") }}</span>
-      </span>
-
-      <span class="t-sep" />
-
-      <!-- 传输左簇：回到起点 + 录音（与右簇的「停止 + 循环」等宽对称） -->
-      <Tooltip :text="i18n.t('bottom.toStart')" place="above" align="center">
-        <button class="t-btn" :aria-label="i18n.t('bottom.toStartLabel')" @click="transport.rewind()">
-          <BackwardIcon class="w-[17px] h-[17px]" />
-        </button>
-      </Tooltip>
-
-      <Tooltip :text="recordHint" place="above" align="center">
-        <button
-          class="rec-btn"
-          :class="{ on: transport.recording, midi: transport.recordMode === 'midi' }"
-          :disabled="recordTrack === null"
-          :aria-pressed="transport.recording"
-          :aria-label="
-            transport.recording
-              ? i18n.t('bottom.recordStopLabel')
-              : transport.recordMode === 'midi'
-                ? i18n.t('bottom.recordMidi')
-                : i18n.t('bottom.recordLabel')
-          "
-          @click="onToggleRecord"
-        >
-          <span class="rec-dot" />
-        </button>
-      </Tooltip>
-    </div>
-
-    <!-- 正中：播放 / 暂停。两翼等宽 → 它恒落在底栏中线上。灵感页里它控的是选中的卡片。 -->
-    <Tooltip
-      class="play-tip"
-      :text="playHint"
-      place="above"
-      align="center"
-    >
-      <button
-        class="play-btn"
-        :class="{ playing: isPlaying }"
-        :aria-label="isPlaying ? i18n.t('bottom.pauseLabel') : i18n.t('bottom.playLabel')"
-        @click="onTogglePlay"
-      >
-        <ArrowPathIcon v-if="cardLoading" class="w-[18px] h-[18px] spin" />
-        <PauseIcon v-else-if="isPlaying" class="w-[18px] h-[18px]" />
-        <PlayIcon v-else class="w-[20px] h-[20px]" />
-      </button>
-    </Tooltip>
-
-    <!--
-      右翼：传输右簇（贴住播放键）→ 位置读数 → 拍号 / BPM / 节拍器 → 只在需要时出现的状态。
-    -->
-    <div class="flank right">
-      <Tooltip :text="i18n.t('bottom.stop')" place="above" align="center">
-        <button class="t-btn" :aria-label="i18n.t('bottom.stopLabel')" @click="onStop">
-          <StopIcon class="w-[17px] h-[17px]" />
-        </button>
-      </Tooltip>
-
-      <Tooltip :text="i18n.t('bottom.loop')" place="above" align="center">
-        <button
-          class="t-btn"
-          :class="{ on: transport.loop }"
-          :aria-pressed="transport.loop"
-          :aria-label="i18n.t('bottom.loopLabel')"
-          @click="transport.setLoop(!transport.loop)"
-        >
-          <ArrowPathIcon class="w-[17px] h-[17px]" />
-        </button>
-      </Tooltip>
-
-      <!--
-        循环范围徽标：只在标尺上划出了范围时出现。右键标尺也能取消，但那条手势太隐晦，
-        底栏给一个明面上的出口（点它即取消，并提示一下「回到整首循环」）。
-      -->
-      <Tooltip
-        v-if="transport.hasLoopRange"
-        :text="i18n.t('bottom.loopRangeClear')"
-        place="above"
-        align="center"
-      >
-        <button class="range-pill" :aria-label="i18n.t('bottom.loopRangeClear')" @click="clearLoopRange">
-          <span class="tabular">{{ transport.loopRangeLabel }}</span>
-          <XMarkIcon class="w-[12px] h-[12px]" />
-        </button>
-      </Tooltip>
-
-      <span class="t-sep" />
-
-      <!--
-        播放头位置：**时 / 分 / 秒**三段一组，上下两行（数字 + 单位）的 MD3 读数块。
-        底栏只有 60px 高，两行比「0时:01分:23秒」一行更省横向空间，也和右侧的拍号 / BPM
-        落在同一条水平线上。小节.拍 放进 tooltip——那仍然是编排时最常用的定位口径。
-      -->
-      <Tooltip :text="timeHint" place="above" align="center">
-        <span class="timecode" :class="{ on: transportPlaying }" role="timer" :aria-label="timeHint">
-          <!-- 不足一小时只显示「分:秒」：多数工程都在这段，省下的宽度留给拍号 / BPM。 -->
-          <template v-if="timeParts.hours > 0">
-            <span class="timecode-cell">
-              <span class="timecode-num tabular">{{ timeParts.hours }}</span>
-              <span class="timecode-unit">{{ i18n.t("bottom.hours") }}</span>
-            </span>
-            <span class="timecode-sep" aria-hidden="true">:</span>
-          </template>
-          <span class="timecode-cell">
-            <span class="timecode-num tabular">{{ timeParts.minutes }}</span>
-            <span class="timecode-unit">{{ i18n.t("bottom.minutes") }}</span>
-          </span>
-          <span class="timecode-sep" aria-hidden="true">:</span>
-          <span class="timecode-cell sec">
-            <span class="timecode-num tabular">{{ timeParts.seconds }}</span>
-            <span class="timecode-unit">{{ i18n.t("bottom.seconds") }}</span>
-          </span>
-        </span>
-      </Tooltip>
-
-      <!--
-        输出设备（同一套结构；电平就是下拉框的底色）：夹在位置读数与拍号之间——
-        传输簇后先看时间，再是设备，最后才是拍号 / BPM 这类节拍设置。
-        输入在左、输出在右，两翼宽度也因此接近，播放键居中时两侧不至于一边倒。
-      -->
-      <span class="t-sep out-sep" />
-
       <Tooltip
         class="device-tip output-tip"
         :text="i18n.t('bottom.outputLevel')"
-        place="above"
+       
         align="center"
       >
         <span class="device-block" @pointerdown="onPickOutput">
@@ -627,105 +635,145 @@ function onRetryAudio(): void {
           </Md3Select>
         </span>
       </Tooltip>
-
-      <span class="t-sep" />
-
-      <TimeSignatureField :num="timeSigNum" :den="timeSigDen" @change="onTimeSignature" />
-      <NumberField v-model="tempo" :min="20" :max="300" label="BPM" />
-      <Tooltip :text="i18n.t('bottom.metronome')" place="above" align="center">
-        <button
-          class="t-btn"
-          :class="{ on: transport.metronome }"
-          :aria-pressed="transport.metronome"
-          :aria-label="i18n.t('bottom.metronomeLabel')"
-          @click="transport.setMetronome(!transport.metronome)"
-        >
-          <MetronomeIcon />
-        </button>
-      </Tooltip>
-
-      <!--
-        状态区：只在「有事要说」时渲染，且**贴住右缘**（`margin-left: auto`）——
-        平时整块不存在，底栏右端就是空的；代理在写 / 音频离线时，提示才落在最右角，
-        不会挤动中间的传输与读数。
-      -->
-      <span v-if="isAiActive || isPreview || isVirtualOutput" class="status">
-        <!-- 代理在写时才出现；空闲态不占位、不发光，底栏不留常驻状态灯。 -->
-        <Tooltip v-if="isAiActive" :text="aiHint" place="above" align="end">
-          <span class="ai-pill">
-            <span class="dot" />
-            <span class="ai-text">{{ aiText }}</span>
-          </span>
-        </Tooltip>
-
-        <!-- 没有声卡时说明「本机不出声、网页端能听」：位置照常走，但别让人以为设备坏了。 -->
-        <Tooltip v-if="isVirtualOutput" :text="i18n.t('bottom.virtualClockHint')" place="above" align="end">
-          <button class="audio-retry" :aria-label="i18n.t('bottom.retryAudio')" @click="onRetryAudio">
-            <SpeakerWaveIcon class="w-[13px] h-[13px]" />
-            {{ i18n.t("bottom.virtualClock") }}
-          </button>
-        </Tooltip>
-
-        <!-- 实时可用时这里什么都没有；离线才长出可点的重试按钮（原因在 tooltip 里）。 -->
-        <Tooltip v-if="isPreview" :text="offlineHint" place="above" align="end">
-          <button class="audio-retry" :aria-label="i18n.t('bottom.retryAudio')" @click="onRetryAudio">
-            <ArrowPathIcon class="w-[13px] h-[13px]" />
-            {{
-              transport.previewPreparing
-                ? i18n.t("bottom.preparingPreview")
-                : i18n.t("bottom.offline")
-            }}
-          </button>
-        </Tooltip>
-      </span>
+      <MenuButton
+        v-model:open="loadOpen"
+        :sections="bufferSections"
+        :label="i18n.t('bottom.bufferSize')"
+        align="end"
+        @select="(id: string) => transport.setBufferFrames(Number(id))"
+      >
+        <template #trigger>
+          <Tooltip :text="loadHint" align="end">
+            <button class="load" :class="{ late: lateBlocks }" :aria-label="loadHint">
+              <span class="load-fill" :style="{ transform: `scaleX(${load})` }" aria-hidden="true" />
+              <span class="load-text tabular">CPU {{ Math.round(load * 100) }}%</span>
+            </button>
+          </Tooltip>
+        </template>
+      </MenuButton>
     </div>
-  </footer>
+  </header>
 </template>
 
 <style scoped>
-/*
- * 两翼 + 播放键。两翼 `flex: 1 1 0`（基数 0、增长相同）→ 宽度恒相等，
- * 中间项（播放键）因此**严格落在底栏中线上**，不论两翼各有多少控件。
- */
-.bottom-bar {
-  height: 60px;
+/* The two flanks are equally wide, which keeps the transport buttons in the middle. */
+.transport-bar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 14px;
-  flex: 0 0 auto;
+  height: 42px;
+  padding: 0 8px;
   background-color: var(--app-card);
-  border-top: 1px solid rgb(var(--md-outline-variant) / 0.4);
+  border-bottom: 1px solid rgb(var(--md-surface-container-lowest) / 0.9);
   font-size: 11.5px;
-  letter-spacing: 0.3px;
   color: rgb(var(--md-on-surface-variant));
 }
-/*
- * 翼内控件贴住播放键：左翼 `flex-end`、右翼 `flex-start`。
- * 于是底栏读作一整条连续的控件带，富余空间只落在窗口两端。
- */
 .flank {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-.flank.left {
-  justify-content: flex-end;
+  gap: 5px;
 }
 .flank.right {
-  justify-content: flex-start;
+  justify-content: flex-end;
+}
+.core {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+/* Controls of the bar share one height. */
+.transport-bar :deep(.md3-select),
+.transport-bar :deep(.step),
+.transport-bar :deep(.ts-btn),
+.transport-bar :deep(.md3-seg-btn) {
+  height: 26px;
+}
+.transport-bar :deep(.md3-select) {
+  padding-inline: 8px 5px;
+  border-color: transparent;
+  font-size: 11.5px;
+}
+.transport-bar :deep(.step-btn) {
+  height: 22px;
+}
+.position {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 138px;
+  height: 26px;
+  margin-right: 6px;
+  padding: 0 9px;
+  border-radius: 3px;
+  background-color: rgb(var(--md-surface-container-lowest));
+  line-height: 26px;
+}
+.bars {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--md-on-surface));
+  white-space: nowrap;
+}
+.time {
+  font-size: 11px;
+}
+.back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background-color: rgb(var(--md-primary));
+  color: rgb(var(--md-on-primary));
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Engine load; click to choose the block size */
+.load {
+  position: relative;
+  width: 72px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background-color: rgb(var(--md-surface-container-lowest));
+  color: rgb(var(--md-on-surface));
+  font-size: 11px;
+  cursor: pointer;
+}
+.load-fill {
+  position: absolute;
+  inset: 0;
+  background-color: rgb(var(--md-on-surface) / 0.2);
+  transform-origin: left;
+}
+.load.late .load-fill {
+  background-color: rgb(var(--md-error) / 0.6);
+  transform: none !important;
+}
+.load-text {
+  position: relative;
 }
 .t-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 26px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -767,7 +815,7 @@ function onRetryAudio(): void {
   align-items: center;
   height: 22px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-tertiary-container));
   color: rgb(var(--md-on-tertiary-container));
   font-size: 10.5px;
@@ -788,7 +836,7 @@ function onRetryAudio(): void {
   padding: 0 8px;
   margin-left: 2px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 10.5px;
@@ -806,66 +854,24 @@ function onRetryAudio(): void {
   outline: 2px solid rgb(var(--md-primary));
   outline-offset: 1px;
 }
-/* 播放键：两翼等宽，所以它恒在底栏中线上；这里只需要固定尺寸、不参与伸缩。 */
-.play-tip {
-  flex: 0 0 auto;
-}
 .play-btn {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 auto;
+  width: 36px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 22px;
+  border-radius: 3px;
+  background-color: rgb(var(--md-on-surface) / 0.12);
+  color: rgb(var(--md-on-surface));
   cursor: pointer;
-  background-color: rgb(var(--md-primary));
-  color: rgb(var(--md-on-primary));
-  box-shadow: var(--md-elevation-1);
-  transition:
-    border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
-    transform var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
-    background-color var(--md-dur-effects-default) var(--md-spring-effects-default),
-    box-shadow var(--md-dur-effects-default) var(--md-spring-effects-default);
 }
 .play-btn:hover {
-  transform: scale(1.06);
-  box-shadow: var(--md-elevation-2);
-}
-.play-btn:active {
-  border-radius: 12px;
-  transform: scale(0.92);
+  background-color: rgb(var(--md-on-surface) / 0.2);
 }
 .play-btn.playing {
-  border-radius: 14px;
-  background-color: rgb(var(--md-secondary-container));
-  color: rgb(var(--md-on-secondary-container));
-}
-/* 播放中：一圈缓慢扩散的光晕，把「正在走」这件事从数字之外也说出来。 */
-.play-btn.playing::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border: 2px solid rgb(var(--md-primary) / 0.5);
-  animation: play-halo 2.2s var(--md-ease-standard-decel) infinite;
-  pointer-events: none;
-}
-@keyframes play-halo {
-  0% {
-    transform: scale(1);
-    opacity: 0.7;
-  }
-  70% {
-    transform: scale(1.45);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.45);
-    opacity: 0;
-  }
+  background-color: rgb(74 206 128);
+  color: rgb(12 32 20);
 }
 .play-btn:focus-visible {
   outline: 2px solid rgb(var(--md-primary));
@@ -882,14 +888,14 @@ function onRetryAudio(): void {
 }
 /* 录音键：空闲是暗红圆点，录制中点亮并放大。 */
 .rec-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 26px;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   cursor: pointer;
 }
@@ -898,8 +904,8 @@ function onRetryAudio(): void {
   cursor: default;
 }
 .rec-dot {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
   background-color: rgb(var(--md-error));
   transition:
@@ -917,7 +923,7 @@ function onRetryAudio(): void {
 .rec-btn.on.midi .rec-dot {
   box-shadow: 0 0 0 4px rgb(var(--md-error) / 0.25), 0 0 0 6px rgb(var(--md-primary) / 0.22);
 }
-/* 录音模式小开关：紧贴输入设备，字号再收一点，避免底栏被撑宽。 */
+/* 录音模式小开关：紧贴输入设备，字号再收一点，避免传输条被撑宽。 */
 .record-mode {
   flex: 0 0 auto;
 }
@@ -934,7 +940,7 @@ function onRetryAudio(): void {
   min-width: 0;
   flex: 0 1 auto;
 }
-/* Tooltip 的外壳默认按内容撑开、且带 `min-width:auto`；底栏变窄时它会把
+/* Tooltip 的外壳默认按内容撑开、且带 `min-width:auto`；传输条变窄时它会把
    设备块钉在 158px，宁可把撤销键挤出窗口也不肯收缩。这里放开下限，
    让内部的 `.device-block` 继续按自己的规则缩。 */
 .device-tip {
@@ -947,8 +953,8 @@ function onRetryAudio(): void {
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 158px;
-  min-width: 96px;
+  width: 138px;
+  min-width: 84px;
   flex: 0 1 auto;
 }
 .device-block :deep(.md3-select) {
@@ -990,77 +996,8 @@ function onRetryAudio(): void {
   background-repeat: no-repeat;
   transition: width 120ms linear;
 }
-/*
- * 播放头时间读数（时 / 分 / 秒）。
- *
- * 每段是「数字在上、单位在下」的两行小格：底栏只有 60px 高，竖排比一行
- * `0时:01分:23秒` 更省横向宽度；数字等宽，跳动时不会把旁边的拍号 / BPM 挤得左右晃。
- * 底是 `surface-container-high` 的药丸 + 一圈极淡的 outline，和设备块同一档层级。
- */
-.timecode {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px 9px 2px;
-  flex: 0 0 auto;
-  border-radius: 10px;
-  background-color: rgb(var(--md-surface-container-high));
-  box-shadow: inset 0 0 0 1px rgb(var(--md-outline-variant) / 0.35);
-  transition: background-color var(--md-ease-emphasized);
-}
-.timecode-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  min-width: 16px;
-  line-height: 1;
-}
-.timecode-num {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  color: rgb(var(--md-on-surface));
-}
-.timecode-unit {
-  font-size: 9px;
-  line-height: 1;
-  color: rgb(var(--md-on-surface-variant));
-  opacity: 0.8;
-}
-/* 分隔号只跟「数字」那一行对齐：单位行是注脚，不参与。 */
-.timecode-sep {
-  align-self: flex-start;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 13px;
-  color: rgb(var(--md-outline));
-}
-/* 播放中：只把秒染色（活指示），整块不闪、不占宽度。 */
-.timecode.on {
-  background-color: rgb(var(--md-primary) / 0.1);
-}
-.timecode.on .timecode-cell.sec .timecode-num {
-  color: rgb(var(--md-primary));
-}
-.readout {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
-.readout-label {
-  opacity: 0.72;
-}
 .tabular {
   font-variant-numeric: tabular-nums;
-}
-.strong {
-  color: rgb(var(--md-on-surface));
-  font-weight: 600;
-  min-width: 20px;
-  text-align: end;
 }
 /* AI 忙碌胶囊：只在代理写东西时出现，本身就是「活着」的信号，不再有空闲态。 */
 .ai-pill {
@@ -1069,7 +1006,7 @@ function onRetryAudio(): void {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 3px;
   white-space: nowrap;
   flex: 0 0 auto;
   background-color: rgb(var(--md-primary-container));
@@ -1092,7 +1029,7 @@ function onRetryAudio(): void {
   padding: 0 9px;
   flex: 0 0 auto;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   cursor: pointer;
   font: inherit;
   letter-spacing: inherit;
@@ -1113,13 +1050,11 @@ function onRetryAudio(): void {
   outline-offset: 1px;
 }
 
-/* 状态区：贴住底栏右缘。平时不渲染，所以这里只负责把它推到最右。 */
+/* 状态区：贴住传输条右缘。平时不渲染，所以这里只负责把它推到最右。 */
 .status {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
-  padding-left: 8px;
   flex: 0 0 auto;
 }
 
@@ -1128,18 +1063,12 @@ function onRetryAudio(): void {
   /* 设备下拉先走（还要留出撤销/重做与传输）。录音模式的开关留着——
      它是小控件，且没有它就没法切 MIDI 录音。输出设备前面那根竖线一起收掉，
      不然会剩下一根悬空的隔断。 */
-  .device-tip,
-  .out-sep {
-    display: none;
-  }
-}
-@media (max-width: 980px) {
-  .readout {
+  .device-tip {
     display: none;
   }
 }
 @media (max-width: 860px) {
-  .timecode {
+  .time {
     display: none;
   }
 }
@@ -1149,15 +1078,11 @@ function onRetryAudio(): void {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .play-btn,
   .t-btn,
   .audio-retry,
-  .ai-pill .dot,
-  .timecode {
+  .ai-pill .dot {
     transition: background-color 0.15s ease;
   }
-  .play-btn:hover,
-  .play-btn:active,
   .t-btn:not(:disabled):active,
   .audio-retry:active {
     transform: none;

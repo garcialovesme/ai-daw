@@ -143,12 +143,16 @@ onUnmounted(() => {
             :key="item.id"
             class="menu-item"
             :class="{ danger: item.danger }"
-            role="menuitem"
+            :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
+            :aria-checked="item.checked"
             :disabled="item.disabled"
             @click="choose(item)"
             @pointerenter="activeIndex = flat.findIndex((f) => f.id === item.id)"
           >
             <component :is="item.icon" v-if="item.icon" class="item-icon" />
+            <span v-else-if="item.checked !== undefined" class="item-icon" aria-hidden="true">{{
+              item.checked ? "●" : ""
+            }}</span>
             <span class="item-label">{{ item.label }}</span>
             <span v-if="item.hint" class="item-hint">{{ item.hint }}</span>
           </button>
@@ -172,7 +176,7 @@ onUnmounted(() => {
   z-index: 70;
   min-width: 248px;
   padding: 6px;
-  border-radius: 18px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-high));
   border: 1px solid rgb(var(--md-outline-variant) / 0.45);
   box-shadow:
@@ -208,7 +212,7 @@ onUnmounted(() => {
   height: 36px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font-family: inherit;

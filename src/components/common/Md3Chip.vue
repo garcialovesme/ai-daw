@@ -37,7 +37,7 @@ const emit = defineEmits<{ (e: "click", event: MouseEvent): void }>();
 .m3-chip-btn {
   height: 32px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline) / 0.75);
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
@@ -62,7 +62,7 @@ const emit = defineEmits<{ (e: "click", event: MouseEvent): void }>();
 .m3-chip-btn.sm {
   height: 27px;
   padding: 0 11px;
-  border-radius: 9px;
+  border-radius: 3px;
   font-size: 11.5px;
 }
 .m3-chip-btn.sm.selected {
@@ -118,7 +118,7 @@ const emit = defineEmits<{ (e: "click", event: MouseEvent): void }>();
   gap: 5px;
 }
 .m3-chip-btn.selected {
-  border-radius: 999px;
+  border-radius: 3px;
   border-color: transparent;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));

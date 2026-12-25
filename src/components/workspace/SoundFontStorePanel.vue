@@ -97,7 +97,7 @@ function submit(): void {
   height: 28px;
   padding: 0 8px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 8px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -111,7 +111,7 @@ function submit(): void {
   height: 28px;
   padding: 0 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.12);
   color: rgb(var(--md-primary));
   font-size: 11.5px;
@@ -171,7 +171,7 @@ function submit(): void {
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-primary) / 0.5);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-primary));
   font-size: 11.5px;

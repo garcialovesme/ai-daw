@@ -8,7 +8,6 @@
  */
 import { onMounted, ref, watch } from "vue";
 import { PlusIcon, TrashIcon } from "@heroicons/vue/24/outline";
-import Logo from "@/components/common/Logo.vue";
 import Tooltip from "@/components/common/Tooltip.vue";
 import PanelIcon from "@/components/common/PanelIcon.vue";
 import EmptyCanvas from "@/components/onboarding/EmptyCanvas.vue";
@@ -19,7 +18,6 @@ import { trackHue } from "@/utils/trackColor";
 import { usePluginsStore } from "@/stores/plugins";
 import { useI18n } from "@/i18n";
 import { laneScrollTop } from "@/composables/useLaneScroll";
-import { isMacOS } from "@/utils/platform";
 
 const store = useProjectStore();
 const layout = useLayoutStore();
@@ -39,8 +37,6 @@ defineProps<{ agentTracks?: number[]; reserveBottom?: number }>();
 
 const listEl = ref<HTMLElement | null>(null);
 let applying = false;
-
-const isMac = isMacOS();
 
 function notesOf(trackId: number): number {
   const track = store.project?.tracks.find((t) => t.id === trackId);
@@ -120,19 +116,13 @@ onMounted(() => {
 
 <template>
   <div class="track-panel" data-tour="tracks" @wheel="onPanelWheel">
-    <!-- 品牌区：与顶栏同高；macOS 下折叠按钮紧随红绿灯之后 -->
-    <div class="brand" :class="{ 'pad-mac': isMac }">
+    <header class="heads-head">
       <Tooltip :text="i18n.t('tracks.hide')" align="end">
-        <button class="brand-toggle" :aria-label="i18n.t('tracks.hideLabel')" @click="layout.showTrackHeaders = false">
-          <PanelIcon side="left" :filled="true" class="brand-toggle-icon" />
+        <button class="btn-icon" :aria-label="i18n.t('tracks.hideLabel')" @click="layout.showTrackHeaders = false">
+          <PanelIcon side="left" :filled="true" class="w-4 h-4" />
         </button>
       </Tooltip>
-      <Logo filled />
-      <span class="brand-name">AI DAW</span>
-    </div>
-
-    <header class="heads-head">
-      <span class="text-label-sm">{{ i18n.t("tracks.title") }}</span>
+      <span class="heads-title text-label-sm">{{ i18n.t("tracks.title") }}</span>
       <Tooltip :text="i18n.t('tracks.add')" align="end">
         <button class="btn-icon" :aria-label="i18n.t('tracks.add')" @click="addTrack">
           <PlusIcon class="w-4 h-4" />
@@ -226,54 +216,8 @@ onMounted(() => {
   background-color: var(--app-card);
   overflow: hidden;
 }
-.brand {
-  height: 52px;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 10px 0 12px;
-  border-bottom: 1px solid rgb(var(--md-outline-variant) / 0.4);
-  user-select: none;
-}
-.brand.pad-mac {
-  padding-left: 78px;
-}
-/* 折叠按钮：紧跟红绿灯，命中区 30px */
-.brand-toggle {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: rgb(var(--md-on-surface-variant));
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.brand-toggle:hover {
-  background-color: rgb(var(--md-on-surface-variant) / var(--md-state-hover-alpha));
-  color: rgb(var(--md-on-surface));
-}
-.brand-toggle:focus-visible {
-  outline: 2px solid rgb(var(--md-primary));
-  outline-offset: 1px;
-}
-.brand-toggle-icon {
-  width: 18px;
-  height: 18px;
-}
-.brand-name {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.2px;
-  color: rgb(var(--md-on-surface));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.heads-title {
+  flex: 1;
 }
 /* 表头与编排标尺同高（40px），保证两侧第一行起点一致 */
 .heads-head {
@@ -281,8 +225,8 @@ onMounted(() => {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 0 16px;
+  gap: 4px;
+  padding: 0 8px 0 6px;
   color: rgb(var(--md-on-surface-variant));
   background-color: var(--app-inset);
   border-bottom: 1px solid var(--grid-line-strong);
@@ -352,7 +296,7 @@ onMounted(() => {
   position: relative;
   width: 4px;
   height: 32px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: hsl(var(--track-hue) 55% 55%);
   flex: 0 0 auto;
 }
@@ -384,7 +328,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -420,7 +364,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 7px;
+  border-radius: 3px;
   padding: 0;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));

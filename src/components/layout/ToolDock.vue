@@ -116,7 +116,7 @@ const toolIndex = computed(() => Math.max(0, toolOptions.findIndex((t) => t.id =
   align-items: center;
   gap: 2px;
   padding: 5px;
-  border-radius: 999px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.5);
   background-color: rgb(var(--md-surface-container-high) / 0.92);
   -webkit-backdrop-filter: blur(12px);
@@ -137,7 +137,7 @@ const toolIndex = computed(() => Math.max(0, toolOptions.findIndex((t) => t.id =
   bottom: 0;
   left: 0;
   width: 34px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   transform: translate3d(calc(var(--idx, 0) * 36px), 0, 0);
   will-change: transform;
@@ -154,7 +154,7 @@ const toolIndex = computed(() => Math.max(0, toolOptions.findIndex((t) => t.id =
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 17px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -169,7 +169,7 @@ const toolIndex = computed(() => Math.max(0, toolOptions.findIndex((t) => t.id =
   color: rgb(var(--md-on-surface));
 }
 .dock-btn:active {
-  border-radius: 10px;
+  border-radius: 3px;
   transform: scale(0.91);
 }
 .dock-btn:focus-visible {

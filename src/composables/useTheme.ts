@@ -6,7 +6,7 @@ import { ref, watch } from "vue";
 
 /** 主题模式。 */
 export type Theme = "system" | "light" | "dark";
-/** 强调色；`lavender` 为 MD3 基线默认色。 */
+/** 强调色；默认 `amber`。 */
 export type AccentColor = "lavender" | "blue" | "green" | "coral" | "amber";
 
 /** 可选强调色（顺序即设置页展示顺序；swatch 仅用于色板预览）。 */
@@ -38,7 +38,7 @@ function loadTheme(): Theme {
 function loadAccent(): AccentColor {
   const saved = localStorage.getItem(ACCENT_KEY);
   if (ACCENTS.some((a) => a.id === saved)) return saved as AccentColor;
-  return "lavender";
+  return "amber";
 }
 
 const theme = ref<Theme>(loadTheme());

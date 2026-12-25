@@ -807,6 +807,8 @@ const ru: Record<string, string> = {
   "bottom.pauseLabel": "Пауза",
   "bottom.stop": "Остановить и в начало",
   "bottom.stopLabel": "Стоп",
+  "bottom.bufferSize": "Размер буфера (сэмплы)",
+  "bottom.loadHint": "Нагрузка аудиодвижка · буфер {frames} ({latency}) · опоздавших блоков: {late}. Нажмите, чтобы изменить буфер.",
   "bottom.loop": "Повтор",
   "bottom.loopLabel": "Включить повтор",
   "bottom.loopRangeClear": "Сбросить диапазон цикла",

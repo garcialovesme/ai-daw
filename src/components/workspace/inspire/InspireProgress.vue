@@ -145,7 +145,7 @@ function onKey(event: KeyboardEvent): void {
   height: 14px;
   display: flex;
   align-items: center;
-  border-radius: 999px;
+  border-radius: 3px;
   cursor: pointer;
   touch-action: none;
 }
@@ -159,7 +159,7 @@ function onKey(event: KeyboardEvent): void {
   display: block;
   width: 100%;
   height: 4px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-on-surface) / 0.14);
   overflow: hidden;
   transition: height var(--md-duration-short-2) var(--md-ease-standard);

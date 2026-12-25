@@ -427,7 +427,7 @@ async function applyEvents(): Promise<void> {
   font-size: 10.5px;
   line-height: 20px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary-container));
   color: rgb(var(--md-on-primary-container));
   white-space: nowrap;
@@ -440,7 +440,7 @@ async function applyEvents(): Promise<void> {
 .notice {
   margin: 4px 0 8px;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-tertiary-container));
   color: rgb(var(--md-on-tertiary-container));
   font-size: 11px;
@@ -465,7 +465,7 @@ async function applyEvents(): Promise<void> {
   gap: 8px;
   margin: 8px 0;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
 }
 .event-head {

@@ -807,6 +807,8 @@ const ja: Record<string, string> = {
   "bottom.pauseLabel": "一時停止",
   "bottom.stop": "停止して先頭へ",
   "bottom.stopLabel": "停止",
+  "bottom.bufferSize": "バッファサイズ（サンプル）",
+  "bottom.loadHint": "オーディオ負荷 · バッファ {frames}（{latency}）· 遅延ブロック：{late}。クリックで変更。",
   "bottom.loop": "ループ",
   "bottom.loopLabel": "ループ再生を切り替え",
   "bottom.loopRangeClear": "サイクル範囲を解除",

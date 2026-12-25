@@ -369,7 +369,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -416,7 +416,7 @@ onMounted(async () => {
   height: 24px;
   padding: 0 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -441,7 +441,7 @@ onMounted(async () => {
   gap: 6px;
   height: 30px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface-muted));
 }
@@ -478,7 +478,7 @@ onMounted(async () => {
 .error {
   margin: 6px 4px 8px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error-container));
   color: rgb(var(--md-on-error-container));
   font-size: 11.5px;
@@ -499,7 +499,7 @@ onMounted(async () => {
 .now-pill {
   flex: 0 0 auto;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.12);
   color: rgb(var(--md-primary));
   font-size: 10px;
@@ -511,7 +511,7 @@ onMounted(async () => {
   align-items: flex-start;
   gap: 8px;
   padding: 7px 6px 7px 0;
-  border-radius: 10px;
+  border-radius: 3px;
   transition: background-color 0.14s ease;
 }
 .op-row:hover {
@@ -595,7 +595,7 @@ onMounted(async () => {
   flex: 0 0 auto;
   margin-top: 1px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 9.5px;
   line-height: 1.6;
   color: rgb(var(--md-on-surface-variant));
@@ -637,7 +637,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-muted));
   cursor: pointer;

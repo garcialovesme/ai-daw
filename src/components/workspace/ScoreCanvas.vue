@@ -554,7 +554,7 @@ watch(isDark, () => scheduleRender(0));
   right: 14px;
   top: 8px;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 10.5px;
   background-color: rgb(var(--md-surface-container-high) / 0.92);
   color: rgb(var(--md-on-surface-muted));

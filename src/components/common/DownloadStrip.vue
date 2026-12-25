@@ -73,7 +73,7 @@ const failure = computed(() => (downloads.running ? null : downloads.failure));
   gap: 8px;
   margin: 8px 12px 0;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.08);
 }
 .strip.error {
@@ -84,7 +84,7 @@ const failure = computed(() => (downloads.running ? null : downloads.failure));
   height: 4px;
   flex: 0 0 auto;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
 }
 .fill {

@@ -685,7 +685,7 @@ function pickPad(option: PresetOption): void {
   padding: 8px 12px;
   overflow: hidden;
   border: 0;
-  border-radius: 20px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -734,7 +734,7 @@ function pickPad(option: PresetOption): void {
   height: 30px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;
@@ -780,7 +780,7 @@ function pickPad(option: PresetOption): void {
    显得像两种材质。 */
 .env {
   position: relative;
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: rgb(var(--md-scrim) / 0.55);
   border: 1px solid rgb(var(--md-outline-variant) / 0.45);
   overflow: hidden;
@@ -824,7 +824,7 @@ function pickPad(option: PresetOption): void {
   position: absolute;
   inset: 4px;
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: 3px;
   border: 2px solid rgb(var(--md-surface));
   background-color: rgb(var(--md-primary));
   transition: transform 0.12s ease;
@@ -868,7 +868,7 @@ function pickPad(option: PresetOption): void {
   height: 34px;
   overflow: hidden;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 999px;
+  border-radius: 3px;
 }
 .seg {
   flex: 1 1 0;
@@ -974,7 +974,7 @@ function pickPad(option: PresetOption): void {
   flex-direction: column;
   gap: 6px;
   padding: 10px 10px 12px;
-  border-radius: 20px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-low));
 }
 .group-title {

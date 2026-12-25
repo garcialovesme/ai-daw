@@ -410,7 +410,7 @@ onMounted(async () => {
 }
 .card {
   padding: 4px 16px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container));
 }
 .lead {
@@ -489,7 +489,7 @@ onMounted(async () => {
   height: 34px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 9px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -540,7 +540,7 @@ onMounted(async () => {
   height: 30px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font-size: 11.5px;

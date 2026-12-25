@@ -407,7 +407,7 @@ function onNoteOff(note: number, source: "mouse" | "key"): void {
   justify-content: center;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -438,7 +438,7 @@ function onNoteOff(note: number, source: "mouse" | "key"): void {
   gap: 2px;
   height: 24px;
   padding: 0 2px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
 }
 .octave-label {
@@ -453,7 +453,7 @@ function onNoteOff(note: number, source: "mouse" | "key"): void {
   height: 22px;
   padding: 0 8px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font: inherit;
@@ -480,7 +480,7 @@ function onNoteOff(note: number, source: "mouse" | "key"): void {
   gap: 5px;
   height: 22px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error) / 0.14);
   color: rgb(var(--md-error));
   font-size: 10.5px;

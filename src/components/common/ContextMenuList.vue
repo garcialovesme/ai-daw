@@ -287,7 +287,7 @@ function onKeyDown(event: KeyboardEvent): void {
   gap: 1px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   box-shadow:
     var(--md-elevation-3),
@@ -312,7 +312,7 @@ function onKeyDown(event: KeyboardEvent): void {
   gap: 9px;
   padding: 0 8px 0 9px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   font: inherit;
@@ -376,7 +376,7 @@ function onKeyDown(event: KeyboardEvent): void {
 .ctx-badge {
   flex: 0 0 auto;
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.16);
   color: rgb(var(--md-primary));
   font-size: 9px;
@@ -397,7 +397,7 @@ function onKeyDown(event: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 5px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.6);
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));

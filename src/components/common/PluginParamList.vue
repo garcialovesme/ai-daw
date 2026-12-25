@@ -113,7 +113,7 @@ function restore(): void {
   gap: 10px;
   min-height: 34px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: 3px;
   font-size: 12px;
 }
 .row-label {

@@ -88,7 +88,7 @@ function switchBranch(delta: number): void {
   position: relative;
   max-width: 88%;
   padding: 9px 13px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 6px 6px 4px 6px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-size: 13px;
@@ -106,7 +106,7 @@ function switchBranch(delta: number): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -124,7 +124,7 @@ function switchBranch(delta: number): void {
   width: 100%;
   resize: vertical;
   padding: 9px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   border: 1px solid rgb(var(--md-primary));
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
@@ -146,7 +146,7 @@ function switchBranch(delta: number): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -185,7 +185,7 @@ function switchBranch(delta: number): void {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;

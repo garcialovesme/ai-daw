@@ -805,7 +805,7 @@ function openNoteEditor(tab: "strum" | "expr" | "midi" | "lyric"): void {
   flex-direction: column;
   gap: 4px;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: var(--app-inset);
   border: 1px solid rgb(var(--md-outline-variant) / 0.22);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.02);
@@ -824,7 +824,7 @@ function openNoteEditor(tab: "strum" | "expr" | "midi" | "lyric"): void {
   gap: 10px;
   min-height: 34px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: 3px;
   font-size: 12px;
   transition: background-color var(--md-duration-short-2) var(--md-ease-standard);
 }
@@ -877,7 +877,7 @@ function openNoteEditor(tab: "strum" | "expr" | "midi" | "lyric"): void {
   min-width: 28px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary-container));
   color: rgb(var(--md-on-primary-container));
   font-size: 12px;
@@ -939,7 +939,7 @@ function openNoteEditor(tab: "strum" | "expr" | "midi" | "lyric"): void {
   align-items: center;
   justify-content: center;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 0;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
@@ -1036,7 +1036,7 @@ function openNoteEditor(tab: "strum" | "expr" | "midi" | "lyric"): void {
   height: 30px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 11.5px;

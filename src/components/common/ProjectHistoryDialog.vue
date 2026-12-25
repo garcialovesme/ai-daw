@@ -361,7 +361,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
 .card {
   position: relative;
   border: 1px solid rgb(var(--md-outline-variant) / 0.55);
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container));
   overflow: hidden;
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
@@ -405,7 +405,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgba(10, 8, 13, 0.62);
   color: rgba(255, 255, 255, 0.82);
   cursor: pointer;
@@ -461,7 +461,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
   top: 7px;
   left: 7px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgba(10, 8, 13, 0.68);
   color: rgba(255, 255, 255, 0.86);
   font-size: 10px;
@@ -474,7 +474,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
   left: 7px;
   bottom: 7px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgba(10, 8, 13, 0.68);
   color: rgba(255, 255, 255, 0.86);
   font-size: 10px;
@@ -595,7 +595,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
   gap: 8px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error) / 0.1);
   color: rgb(var(--md-error));
   font-size: 12px;
@@ -608,7 +608,7 @@ function clipFill(trackIndex: number, clip: HistoryClip): string {
 .retry {
   flex: 0 0 auto;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   padding: 4px 10px;
   background: transparent;
   color: rgb(var(--md-error));

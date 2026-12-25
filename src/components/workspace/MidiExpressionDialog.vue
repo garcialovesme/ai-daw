@@ -931,7 +931,7 @@ const remainingSuggestions = computed(() =>
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -1217,7 +1217,7 @@ const remainingSuggestions = computed(() =>
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high) / 0.5);
 }
 .library-info {

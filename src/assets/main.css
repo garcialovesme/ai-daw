@@ -14,17 +14,17 @@
     --md-source: 103 80 164;
 
     /* Surfaces */
-    --md-surface:                   254 247 255;
+    --md-surface:                   244 245 246;
     --md-surface-container-lowest:  255 255 255;
-    --md-surface-container-low:     247 242 250;
-    --md-surface-container:         243 237 247;
-    --md-surface-container-high:    236 230 240;
-    --md-surface-container-highest: 230 224 233;
+    --md-surface-container-low:     238 239 241;
+    --md-surface-container:         230 231 234;
+    --md-surface-container-high:    222 224 227;
+    --md-surface-container-highest: 211 213 217;
 
     /* On surfaces */
-    --md-on-surface:          28 27 31;
-    --md-on-surface-variant:  73 69 79;
-    --md-on-surface-muted:    121 116 126;
+    --md-on-surface:          26 27 30;
+    --md-on-surface-variant:  68 71 77;
+    --md-on-surface-muted:    104 108 115;
 
     /* Inverse surfaces (Snackbar / Tooltip / Floating Badges) */
     --md-inverse-surface:     49 48 51;
@@ -56,8 +56,8 @@
     --md-on-error-container:  65 14 11;
 
     /* Outlines */
-    --md-outline:             121 116 126;
-    --md-outline-variant:     202 196 208;
+    --md-outline:             120 124 131;
+    --md-outline-variant:     190 193 199;
 
     /* 应用层级：页面底 / 卡片 / 卡片内凹槽（亮暗各取合适的一层） */
     --app-bg:   rgb(var(--md-surface-container));
@@ -113,12 +113,12 @@
     --md-elevation-3: 0 4px 8px 3px rgba(0 0 0 / 0.08), 0 1px 3px 0 rgba(0 0 0 / 0.1);
 
     /* Shape */
-    --md-shape-corner-xs: 4px;
-    --md-shape-corner-sm: 8px;
-    --md-shape-corner-md: 12px;
-    --md-shape-corner-lg: 16px;
-    --md-shape-corner-xl: 24px;
-    --md-shape-corner-xxl: 28px;
+    --md-shape-corner-xs: 2px;
+    --md-shape-corner-sm: 3px;
+    --md-shape-corner-md: 3px;
+    --md-shape-corner-lg: 4px;
+    --md-shape-corner-xl: 6px;
+    --md-shape-corner-xxl: 6px;
     --md-shape-corner-full: 999px;
 
     /* State layers */
@@ -178,22 +178,21 @@
 
     /* 工作区的环境光：两块极淡的径向渐变，让「一片同色」的面板之间出现层次。
        亮色用强调色压深、暗色压亮，两套都只是 3%–5% 的浓度，不干扰网格。 */
-    --app-wash: radial-gradient(1100px 420px at 18% -12%, rgb(var(--md-primary) / 0.05), transparent 68%),
-      radial-gradient(900px 380px at 88% 112%, rgb(var(--md-tertiary) / 0.04), transparent 70%);
+    --app-wash: none;
   }
 
   /* ===== Dark Theme ===== */
   .dark {
-    --md-surface:              28 27 31;
-    --md-surface-container-lowest: 15 13 19;
-    --md-surface-container-low:    29 27 32;
-    --md-surface-container:    33 31 38;
-    --md-surface-container-high: 43 41 48;
-    --md-surface-container-highest: 54 52 59;
+    --md-surface:              27 28 30;
+    --md-surface-container-lowest: 15 16 17;
+    --md-surface-container-low:    30 31 33;
+    --md-surface-container:    35 36 39;
+    --md-surface-container-high: 44 45 49;
+    --md-surface-container-highest: 58 60 64;
 
-    --md-on-surface:          230 224 233;
-    --md-on-surface-variant:   202 196 208;
-    --md-on-surface-muted:     147 143 153;
+    --md-on-surface:          228 230 233;
+    --md-on-surface-variant:   184 187 193;
+    --md-on-surface-muted:     140 144 151;
 
     --md-inverse-surface:     230 224 233;
     --md-inverse-on-surface:   49 48 51;
@@ -219,13 +218,13 @@
     --md-error-container:     140 29 24;
     --md-on-error-container:  249 222 220;
 
-    --md-outline:             147 143 153;
-    --md-outline-variant:     73 69 79;
+    --md-outline:             128 132 139;
+    --md-outline-variant:     74 77 82;
 
     /* 深色：页面最暗，卡片更亮，凹槽介于两者之间 */
-    --app-bg:   rgb(var(--md-surface));
-    --app-card: rgb(var(--md-surface-container-high));
-    --app-inset: rgb(var(--md-surface-container));
+    --app-bg:   rgb(20 21 22);
+    --app-card: rgb(var(--md-surface-container));
+    --app-inset: rgb(var(--md-surface));
 
     /* 深色下描边色本身很暗，网格线改用浅色的 outline 才看得见 */
     --grid-line:        rgb(var(--md-outline) / 0.46);
@@ -263,8 +262,7 @@
     --md-elevation-3: 0 4px 8px 3px rgba(0 0 0 / 0.3), 0 1px 3px 0 rgba(0 0 0 / 0.15);
 
     /* 深色下环境光反过来：强调色本身是浅的，压得更低才不糊成一片雾。 */
-    --app-wash: radial-gradient(1100px 420px at 18% -12%, rgb(var(--md-primary) / 0.07), transparent 68%),
-      radial-gradient(900px 380px at 88% 112%, rgb(var(--md-tertiary) / 0.05), transparent 70%);
+    --app-wash: none;
   }
 
   /* ===== Material You Accent Color Palettes ===== */
@@ -420,6 +418,16 @@
     --md-on-tertiary-container: 202 233 197;
   }
 
+  /* Selected things that are not the accent stay neutral, whatever the accent colour. */
+  :root[data-accent] {
+    --md-secondary-container: 200 203 209;
+    --md-on-secondary-container: 20 21 24;
+  }
+  :root.dark[data-accent] {
+    --md-secondary-container: 72 75 81;
+    --md-on-secondary-container: 240 241 243;
+  }
+
   * { box-sizing: border-box; }
 
   html {
@@ -474,7 +482,7 @@ html[dir="rtl"] .tabular-nums {
            font-medium text-sm leading-none
            disabled:opacity-40 disabled:pointer-events-none disabled:transform-none
            overflow-hidden select-none cursor-pointer;
-    border-radius: 22px;
+    border-radius: 6px;
     box-shadow: var(--md-elevation-1);
     letter-spacing: 0.1px;
     transition:
@@ -488,7 +496,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .btn-filled:active {
-    border-radius: 11px;
+    border-radius: 3px;
     transform: scale(0.96);
   }
 
@@ -509,7 +517,7 @@ html[dir="rtl"] .tabular-nums {
            font-medium text-sm leading-none
            disabled:opacity-40 disabled:pointer-events-none disabled:transform-none
            overflow-hidden select-none cursor-pointer;
-    border-radius: 22px;
+    border-radius: 6px;
     letter-spacing: 0.1px;
     transition:
       border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
@@ -522,7 +530,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .btn-tonal:active {
-    border-radius: 11px;
+    border-radius: 3px;
     transform: scale(0.96);
   }
 
@@ -543,7 +551,7 @@ html[dir="rtl"] .tabular-nums {
            text-[rgb(var(--md-primary))] font-medium text-sm leading-none
            disabled:opacity-40 disabled:pointer-events-none disabled:transform-none
            overflow-hidden select-none cursor-pointer;
-    border-radius: 22px;
+    border-radius: 6px;
     letter-spacing: 0.1px;
     transition:
       border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
@@ -556,7 +564,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .btn-outlined:active {
-    border-radius: 11px;
+    border-radius: 3px;
     transform: scale(0.96);
   }
 
@@ -571,7 +579,7 @@ html[dir="rtl"] .tabular-nums {
            text-[rgb(var(--md-primary))] font-medium text-sm leading-none
            disabled:opacity-40 disabled:pointer-events-none disabled:transform-none
            overflow-hidden select-none cursor-pointer;
-    border-radius: 20px;
+    border-radius: 6px;
     letter-spacing: 0.1px;
     transition:
       border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
@@ -584,7 +592,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .btn-text:active {
-    border-radius: 10px;
+    border-radius: 3px;
     transform: scale(0.95);
   }
 
@@ -595,7 +603,7 @@ html[dir="rtl"] .tabular-nums {
     @apply relative inline-flex items-center justify-center w-10 h-10
            text-[rgb(var(--md-on-surface-variant))]
            overflow-hidden cursor-pointer select-none;
-    border-radius: 20px;
+    border-radius: 6px;
     transition:
       border-radius var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
       transform var(--md-dur-spatial-fast) var(--md-spring-spatial-bouncy),
@@ -604,7 +612,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .btn-icon:active {
-    border-radius: 11px;
+    border-radius: 3px;
     transform: scale(0.91);
   }
 
@@ -615,7 +623,7 @@ html[dir="rtl"] .tabular-nums {
   /* Elevated Card */
   .card-elevated {
     @apply bg-[rgb(var(--md-surface-container-low))];
-    border-radius: 28px;
+    border-radius: 6px;
     box-shadow: var(--md-elevation-1);
     transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease, background-color 0.3s ease;
   }
@@ -627,7 +635,7 @@ html[dir="rtl"] .tabular-nums {
   /* Filled Card */
   .card-filled {
     @apply bg-[rgb(var(--md-surface-container-highest))];
-    border-radius: 28px;
+    border-radius: 6px;
     transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.3s ease;
   }
 
@@ -635,7 +643,7 @@ html[dir="rtl"] .tabular-nums {
   .card-outlined {
     border: 1px solid rgb(var(--md-outline-variant) / 0.6);
     background: rgb(var(--md-surface-container-lowest));
-    border-radius: 28px;
+    border-radius: 6px;
     transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
   }
 
@@ -647,7 +655,7 @@ html[dir="rtl"] .tabular-nums {
     height: 34px;
     padding: 0 12px;
     border: 1px solid rgb(var(--md-outline) / 0.7);
-    border-radius: 999px;
+    border-radius: 3px;
     background-color: rgb(var(--md-surface-container-high));
     color: rgb(var(--md-on-surface));
     font-size: 12px;
@@ -939,7 +947,7 @@ html[dir="rtl"] .tabular-nums {
   .m3-seg-btn {
     @apply relative inline-flex items-center justify-center gap-2 px-4 h-9
            text-sm font-medium cursor-pointer select-none border-0;
-    border-radius: 8px;
+    border-radius: 3px;
     background-color: rgb(var(--md-surface-container-highest));
     color: rgb(var(--md-on-surface-variant));
     white-space: nowrap;
@@ -951,15 +959,15 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .m3-seg-btn:first-child {
-    border-radius: 18px 8px 8px 18px;
+    border-radius: 6px 3px 3px 6px;
   }
 
   .m3-seg-btn:last-child {
-    border-radius: 8px 18px 18px 8px;
+    border-radius: 3px 6px 6px 3px;
   }
 
   .m3-seg-btn:only-child {
-    border-radius: 18px;
+    border-radius: 6px;
   }
 
   .m3-seg-btn:hover:not(.on) {
@@ -970,11 +978,11 @@ html[dir="rtl"] .tabular-nums {
   .m3-seg-btn:active {
     padding-left: 19px;
     padding-right: 19px;
-    border-radius: 13px;
+    border-radius: 3px;
   }
 
   .m3-seg-btn.on {
-    border-radius: 18px;
+    border-radius: 6px;
     padding-left: 18px;
     padding-right: 18px;
     background-color: rgb(var(--md-secondary-container));
@@ -1063,7 +1071,7 @@ html[dir="rtl"] .tabular-nums {
     flex-direction: column;
     flex: 0 0 auto;
     padding: 4px 14px;
-    border-radius: 18px;
+    border-radius: 6px;
     background-color: var(--app-inset);
     /* 一条极细的描边 + 顶部高光：卡片在深色下不再和背景糊成一块，
        浅色下也不会像一张白纸。两者都只差一两个色阶。 */
@@ -1181,7 +1189,7 @@ html[dir="rtl"] .tabular-nums {
     min-width: 0;
     padding: 0 12px;
     border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-    border-radius: 999px;
+    border-radius: 3px;
     background-color: rgb(var(--md-surface-container-highest));
     color: rgb(var(--md-on-surface));
     font-family: inherit;
@@ -1201,7 +1209,7 @@ html[dir="rtl"] .tabular-nums {
     box-sizing: border-box;
     padding: 8px 12px;
     border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-    border-radius: 14px;
+    border-radius: 3px;
     background-color: rgb(var(--md-surface-container-highest));
     color: rgb(var(--md-on-surface));
     font-family: inherit;
@@ -1238,7 +1246,7 @@ html[dir="rtl"] .tabular-nums {
     height: 34px;
     padding: 0 16px;
     border: 0;
-    border-radius: 17px;
+    border-radius: 3px;
     font-family: inherit;
     font-size: 12px;
     font-weight: 600;
@@ -1253,7 +1261,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .m3-btn:active:not(:disabled) {
-    border-radius: 9px;
+    border-radius: 3px;
     transform: scale(0.95);
   }
 
@@ -1312,7 +1320,7 @@ html[dir="rtl"] .tabular-nums {
     flex: 0 0 auto;
     padding: 0;
     border: 0;
-    border-radius: 17px;
+    border-radius: 3px;
     background: transparent;
     color: rgb(var(--md-on-surface-variant));
     cursor: pointer;
@@ -1329,7 +1337,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .m3-icon-btn:active {
-    border-radius: 10px;
+    border-radius: 3px;
     transform: scale(0.91);
   }
 
@@ -1347,7 +1355,7 @@ html[dir="rtl"] .tabular-nums {
     height: 28px;
     padding: 0 12px;
     border: 1px solid rgb(var(--md-outline-variant) / 0.75);
-    border-radius: 9px;
+    border-radius: 3px;
     background: transparent;
     color: rgb(var(--md-on-surface));
     font-family: inherit;
@@ -1368,7 +1376,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .m3-chip.on {
-    border-radius: 999px;
+    border-radius: 3px;
     border-color: transparent;
     background-color: rgb(var(--md-secondary-container));
     color: rgb(var(--md-on-secondary-container));
@@ -1517,7 +1525,7 @@ html[dir="rtl"] .tabular-nums {
   }
 
   .card-elevated, .card-filled, .card-outlined {
-    border-radius: 20px;
+    border-radius: 6px;
     @apply p-4;
   }
 
@@ -1528,13 +1536,13 @@ html[dir="rtl"] .tabular-nums {
 
 @media (min-width: 641px) and (max-width: 1024px) {
   .card-elevated, .card-filled, .card-outlined {
-    border-radius: 22px;
+    border-radius: 6px;
   }
 }
 
 @media (min-width: 1280px) {
   .card-elevated, .card-filled, .card-outlined {
-    border-radius: 28px;
+    border-radius: 6px;
   }
 }
 
@@ -1616,13 +1624,13 @@ body:focus-within {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85em;
   padding: 0.12em 0.35em;
-  border-radius: 6px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
 }
 .learn-markdown pre {
   margin: 0.6em 0;
   padding: 0.8em 1em;
-  border-radius: 12px;
+  border-radius: 3px;
   overflow-x: auto;
   background-color: rgb(var(--md-surface-container-highest));
 }
@@ -1660,7 +1668,7 @@ body:focus-within {
 }
 .learn-markdown img {
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: 3px;
 }
 
 /* ===== AI DAW overrides ===== */

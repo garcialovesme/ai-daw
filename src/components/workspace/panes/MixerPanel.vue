@@ -730,7 +730,7 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 4px;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: var(--app-inset);
 }
 .row {
@@ -740,7 +740,7 @@ onUnmounted(() => {
   gap: 10px;
   min-height: 34px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: 3px;
   font-size: 12px;
 }
 .row-label {
@@ -822,7 +822,7 @@ onUnmounted(() => {
   height: 22px;
   padding: 0 7px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 10px;
@@ -844,7 +844,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 0;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
@@ -883,7 +883,7 @@ onUnmounted(() => {
   height: 30px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 11.5px;

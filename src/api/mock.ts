@@ -1373,6 +1373,7 @@ const transport: TransportSnapshot = {
   error: null,
   // 浏览器 mock 没有真实设备概念：按「实时可用」模拟，不声称虚拟时钟。
   virtual_output: false,
+  buffer_frames: 512,
 };
 
 let transportTimer: number | null = null;
@@ -3365,6 +3366,9 @@ export const mockApi = {
     { name: "蓝牙耳机", sample_rate: 48000, channels: 2, is_default: false },
   ],
   setOutputDevice: (): void => undefined,
+  setAudioBuffer: (frames: number): void => {
+    transport.buffer_frames = frames;
+  },
   inputLevel: (points: number): number[] =>
     Array.from({ length: Math.max(1, points) }, (_, i) => Math.sin(i / 6) * 0.3),
   recordStart: (): void => undefined,

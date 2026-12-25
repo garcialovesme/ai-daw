@@ -67,7 +67,7 @@ function commit(value: number): void {
 }
 .interval {
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-size: 10.5px;

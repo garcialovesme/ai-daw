@@ -180,7 +180,7 @@ onUnmounted(() => {
   height: 34px;
   padding: 0 32px 0 12px;
   border: 1px solid rgb(var(--md-outline) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-high));
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -207,7 +207,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -238,7 +238,7 @@ onUnmounted(() => {
   gap: 2px;
   padding: 6px;
   overflow-y: auto;
-  border-radius: 16px;
+  border-radius: 6px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.5);
   background-color: rgb(var(--md-surface-container-high));
   box-shadow: var(--md-elevation-3);
@@ -249,7 +249,7 @@ onUnmounted(() => {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface));
   text-align: start;

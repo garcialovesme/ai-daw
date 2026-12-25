@@ -456,7 +456,7 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   color: rgb(var(--md-on-surface));
   transition: background-color 0.14s ease;
 }
@@ -486,7 +486,7 @@ onMounted(() => {
 .badge {
   font-size: 10px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   white-space: nowrap;
@@ -522,7 +522,7 @@ onMounted(() => {
   height: 28px;
   padding: 0 14px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.8);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;
@@ -583,7 +583,7 @@ onMounted(() => {
   height: 28px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11.5px;

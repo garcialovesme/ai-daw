@@ -233,7 +233,7 @@ onBeforeUnmount(dispose);
   position: relative;
   width: 100%;
   background: #000;
-  border-radius: 6px;
+  border-radius: 3px;
   overflow: hidden;
 }
 .remote-gui__canvas {

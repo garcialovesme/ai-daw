@@ -1227,6 +1227,12 @@ export function setOutputDevice(device: string | null): Promise<void> {
   return invoke<void>("set_output_device", { device });
 }
 
+/** Block size of the audio device, in frames: smaller = less latency, more CPU. */
+export function setAudioBuffer(frames: number): Promise<void> {
+  if (mockEnabled()) return Promise.resolve(mockApi.setAudioBuffer(frames));
+  return invoke<void>("set_audio_buffer", { frames });
+}
+
 /** 输入电平表：最近 `points` 个采样。 */
 export function inputLevel(points: number): Promise<number[]> {
   if (mockEnabled()) return Promise.resolve(mockApi.inputLevel(points));

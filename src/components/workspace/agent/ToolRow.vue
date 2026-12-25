@@ -203,7 +203,7 @@ const inputText = computed(() => {
 .body {
   margin: 2px 0 6px 22px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: var(--app-inset);
   border: 1px solid rgb(var(--md-outline-variant) / 0.5);
   max-height: 260px;

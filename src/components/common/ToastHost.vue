@@ -19,7 +19,7 @@ const layout = useLayoutStore();
   transform: translateX(-50%);
   max-width: 70vw;
   padding: 11px 18px;
-  border-radius: 16px;
+  border-radius: 6px;
   font-size: 12.5px;
   letter-spacing: 0.2px;
   background-color: rgb(var(--md-inverse-surface));

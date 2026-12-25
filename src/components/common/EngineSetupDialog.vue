@@ -294,7 +294,7 @@ async function stopIfRunning(): Promise<void> {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.45);
-  border-radius: 16px;
+  border-radius: 6px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface));
   text-align: start;
@@ -325,7 +325,7 @@ async function stopIfRunning(): Promise<void> {
   height: 18px;
   flex: 0 0 auto;
   border: 2px solid rgb(var(--md-outline));
-  border-radius: 999px;
+  border-radius: 3px;
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 .option.on .radio {
@@ -339,7 +339,7 @@ async function stopIfRunning(): Promise<void> {
   height: 18px;
   margin-left: 6px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.14);
   color: rgb(var(--md-primary));
   font-size: 10px;

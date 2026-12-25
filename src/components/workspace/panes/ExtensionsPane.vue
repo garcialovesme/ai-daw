@@ -363,7 +363,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   cursor: pointer;
@@ -394,7 +394,7 @@ onMounted(() => {
   height: 30px;
   padding: 0 13px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   font-size: 12px;
@@ -411,20 +411,20 @@ onMounted(() => {
     color var(--md-dur-effects-default) var(--md-spring-effects-default);
 }
 .tab:first-child {
-  border-radius: 15px 7px 7px 15px;
+  border-radius: 3px;
 }
 .tab:last-child {
-  border-radius: 7px 15px 15px 7px;
+  border-radius: 3px;
 }
 .tab:hover:not(.on) {
   color: rgb(var(--md-on-surface));
   filter: brightness(1.06);
 }
 .tab:active {
-  border-radius: 11px;
+  border-radius: 3px;
 }
 .tab.on {
-  border-radius: 15px;
+  border-radius: 3px;
   background-color: rgb(var(--md-secondary-container));
   color: rgb(var(--md-on-secondary-container));
   font-weight: 600;
@@ -432,7 +432,7 @@ onMounted(() => {
 .tab-count {
   font-size: 10px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary) / 0.16);
   color: rgb(var(--md-primary));
 }
@@ -441,7 +441,7 @@ onMounted(() => {
   height: 32px;
   padding: 0 15px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 3px;
   background-color: rgb(var(--md-primary));
   color: rgb(var(--md-on-primary));
   font-size: 12px;
@@ -461,7 +461,7 @@ onMounted(() => {
   filter: brightness(1.08);
 }
 .import-btn:active:not(:disabled) {
-  border-radius: 8px;
+  border-radius: 3px;
   transform: scale(0.95);
 }
 .import-btn:disabled {
@@ -482,7 +482,7 @@ onMounted(() => {
   gap: 8px;
   margin: 10px 12px 0;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 3px;
   background-color: rgb(var(--md-error) / 0.12);
   color: rgb(var(--md-error));
 }
@@ -507,7 +507,7 @@ onMounted(() => {
   height: 32px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--app-inset);
   color: rgb(var(--md-on-surface));
   font-size: 12px;
@@ -525,7 +525,7 @@ onMounted(() => {
   height: 24px;
   padding: 0 10px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;
@@ -568,7 +568,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: 3px;
   background-color: var(--app-inset);
 }
 .card.col {
@@ -590,7 +590,7 @@ onMounted(() => {
 .badge {
   font-size: 10px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
   background-color: rgb(var(--md-surface-container-highest));
   color: rgb(var(--md-on-surface-variant));
   white-space: nowrap;
@@ -651,7 +651,7 @@ onMounted(() => {
   height: 26px;
   padding: 0 12px;
   border: 1px solid rgb(var(--md-outline-variant) / 0.7);
-  border-radius: 999px;
+  border-radius: 3px;
   background: transparent;
   color: rgb(var(--md-on-surface-variant));
   font-size: 11px;

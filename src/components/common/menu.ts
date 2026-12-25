@@ -7,6 +7,8 @@ export interface MenuItem {
   /** 右侧的补充说明（通常是快捷键）。 */
   hint?: string;
   icon?: Component;
+  /** The current choice among several. */
+  checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
 }

@@ -218,12 +218,29 @@ export const usePluginsStore = defineStore("plugins", () => {
     return specs.map((p) => ({ ...p, name: t(SAMPLER_PARAM_LABELS[p.id] ?? p.name) }));
   }
 
+  /** Why plug-ins stay silent, by id. */
+  const problems = reactive<Record<string, string>>({});
+
   /** Tells the user why a plug-in stays silent. `error` starts with the code of the reason. */
-  function reportProblem(plugin: string, error: string): void {
+  async function reportProblem(id: string, error: string): Promise<void> {
     const { t } = useI18n();
+    // At the start, a project may ask for a plug-in before the list with its name is here.
+    if (!info(id)) await refresh().catch(() => {});
+    const plugin = name(id);
     const code = /\b(refused|crashed|quarantined|timeout)\|/.exec(error)?.[1];
-    const reason = code ? t(`plugins.problem.${code}`, { name: plugin }) : error.replace(/^.*?\w+\|/, "");
-    useLayoutStore().notify(code ? reason : t("plugins.problem.failed", { name: plugin, error: reason }));
+    problems[id] = code
+      ? t(`plugins.problem.${code}`, { name: plugin })
+      : t("plugins.problem.failed", { name: plugin, error: error.replace(/^.*?\w+\|/, "") });
+    useLayoutStore().notify(problems[id]);
+  }
+
+  /** Asks again for the plug-ins that could not be used; they may have been repaired. */
+  function retryProblems(): void {
+    for (const id of Object.keys(problems)) {
+      delete problems[id];
+      delete params[id];
+      void ensureParams(id);
+    }
   }
 
   /** 确保某个插件的参数表已加载（外部插件会向后端要一次，并发请求复用同一个 Promise）。 */
@@ -240,7 +257,7 @@ export const usePluginsStore = defineStore("plugins", () => {
       } catch (err) {
         // 加载失败就记成空表，避免每次都重试。
         params[id] = [];
-        reportProblem(name(id), String(err));
+        await reportProblem(id, String(err));
       } finally {
         inFlightParams.delete(id);
       }
@@ -281,6 +298,7 @@ export const usePluginsStore = defineStore("plugins", () => {
       );
       skipped.value = status.skipped;
       scanError.value = status.error;
+      retryProblems();
     } finally {
       loading.value = false;
     }
@@ -320,6 +338,7 @@ export const usePluginsStore = defineStore("plugins", () => {
     removeFont,
     skipped,
     scanError,
+    problems,
     loading,
     all,
     instruments,

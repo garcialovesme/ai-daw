@@ -45,6 +45,9 @@ const shownParams = computed(() => mainParams(canonicalPluginId(props.pluginId),
 const sample = computed(() => samplePath(props.pluginId));
 const title = computed(() => plugins.name(props.pluginId));
 
+/** Why the device stays silent, if it could not be loaded. */
+const problem = computed(() => plugins.problems[canonicalPluginId(props.pluginId)]);
+
 /** Values of knobs that are being turned, until the project has caught up. */
 const drafts = ref<Record<string, number>>({});
 watch(() => props.values, () => (drafts.value = {}));
@@ -119,7 +122,8 @@ function turn(param: string, value: number): void {
         @live="turn"
         @commit="(param, value) => emit('commit', param, value)"
       />
-      <div class="knobs">
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <div v-else class="knobs">
         <Md3Knob
           v-for="spec in shownParams"
           :key="spec.id"
@@ -247,6 +251,15 @@ header {
   margin: 0 4px;
   color: rgb(var(--md-on-surface-muted));
   font-size: 11px;
+}
+.problem {
+  width: 260px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  font-size: 11px;
+  color: rgb(var(--md-error));
+  line-height: 1.4;
 }
 .more {
   flex: 0 0 20px;

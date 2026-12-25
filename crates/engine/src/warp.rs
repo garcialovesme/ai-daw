@@ -165,6 +165,53 @@ impl<'a> ClipTiming<'a> {
     }
 }
 
+/// One run through the material of a clip, heard from beat `from` to beat `to`.
+pub struct Pass<'a> {
+    pub from: f64,
+    pub to: f64,
+    pub timing: ClipTiming<'a>,
+}
+
+/// More repetitions than this within one clip are not played.
+const MAX_REPEATS: usize = 4096;
+
+/// The runs through the material that make up a clip lasting from beat `start` to beat `until`.
+///
+/// `end` is the frame after the last one played, see [`played`].
+pub fn passes<'a>(
+    source: &AudioSource,
+    (end, sample_rate): (u64, f64),
+    (start, until): (f64, f64),
+    tempo: &'a TempoMap,
+) -> Vec<Pass<'a>> {
+    let mut pass = source.clone();
+    let mut passes = Vec::new();
+    let mut from = start;
+    while from < until - 1e-9 && passes.len() < MAX_REPEATS {
+        let timing = ClipTiming::new(&pass, sample_rate, from, tempo);
+        let next = from + timing.length_to(end as f64);
+        let repeats = source.repeat && next > from + 1e-3;
+        passes.push(Pass { from, to: if repeats { next.min(until) } else { until }, timing });
+        if !repeats {
+            break;
+        }
+        from = next;
+        pass.offset_frames = loop_start(source, end);
+    }
+    passes
+}
+
+/// First frame a clip plays, and the one after its last, of material with `total` frames.
+pub fn played(source: &AudioSource, total: u64) -> (u64, u64) {
+    let offset = source.offset_frames.min(total);
+    (offset, offset + source.frames.unwrap_or(total - offset).min(total - offset))
+}
+
+/// Frame from which repetitions of a clip ending at frame `end` play.
+pub fn loop_start(source: &AudioSource, end: u64) -> u64 {
+    source.loop_frame.filter(|frame| *frame < end).unwrap_or(source.offset_frames)
+}
+
 /// The frame heard on `beat` in a clip that starts on beat `start`, and how the clip goes on from
 /// there: `source` with its window moved to that frame. `None` past the end of the material.
 ///
@@ -176,9 +223,8 @@ pub fn continue_from(
     beat: f64,
     tempo: &TempoMap,
 ) -> Option<AudioSource> {
-    let offset = source.offset_frames.min(total);
-    let end = offset + source.frames.unwrap_or(total - offset).min(total - offset);
-    let again = source.loop_frame.filter(|frame| *frame < end).unwrap_or(offset);
+    let (_, end) = played(source, total);
+    let again = loop_start(source, end);
     let from = |offset_frames: u64| AudioSource {
         offset_frames,
         frames: Some(end - offset_frames),

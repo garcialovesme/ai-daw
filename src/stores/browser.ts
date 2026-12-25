@@ -35,6 +35,8 @@ export interface DropTarget {
   track: number | null;
   scene?: number;
   beat?: number;
+  /** Among the devices of the track: a sample becomes its instrument. */
+  device?: boolean;
 }
 
 interface Saved {
@@ -158,7 +160,9 @@ export const useBrowserStore = defineStore("browser", () => {
         await project.applySoundMemory(item.sound.id, track);
         break;
       case "sample":
-        if (router.currentRoute.value.name === "session") {
+        if (target.device) {
+          await project.loadSampler(track, item.path);
+        } else if (router.currentRoute.value.name === "session") {
           await session.addAudio(track, target.scene ?? firstFreeScene(track), item.path);
         } else {
           await project.importAudio(item.path, track, target.beat ?? 0);
@@ -214,6 +218,7 @@ export const useBrowserStore = defineStore("browser", () => {
     const { dropTrack, track, scene } = el.dataset;
     if (scene !== undefined) return { track: Number(track), scene: Number(scene) };
     const target: DropTarget = { track: dropTrack ? Number(dropTrack) : null };
+    target.device = el.dataset.dropDevices !== undefined;
     if (el.dataset.dropTimeline !== undefined) {
       const beat = (x - el.getBoundingClientRect().left) / timeline.zoom;
       target.beat = timeline.snapBeats(Math.max(0, beat));

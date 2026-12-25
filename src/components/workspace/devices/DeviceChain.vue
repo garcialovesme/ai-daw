@@ -104,7 +104,7 @@ onUnmounted(letGo);
       <div class="owner" :style="{ '--track-hue': String(hue) }" :title="track.name">
         <span>{{ track.name }}</span>
       </div>
-      <div ref="chain" :key="track.id" class="chain" :data-drop-track="track.id">
+      <div ref="chain" :key="track.id" class="chain" :data-drop-track="track.id" data-drop-devices>
         <DeviceCard
           v-if="track.instrument"
           :plugin-id="track.instrument.plugin_id"
@@ -150,7 +150,7 @@ onUnmounted(letGo);
 <style scoped>
 .devices {
   flex: 1;
-  height: 186px;
+  height: 200px;
   display: flex;
   min-width: 0;
 }

@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use ai_daw_engine::audio::DecodedAudio;
-use ai_daw_engine::model::{AudioSource, WarpMode};
+use ai_daw_engine::model::{AudioSource, Clip, Note, PluginInstance, WarpMode};
+use ai_daw_engine::tempo::TempoMap;
 use ai_daw_engine::transients::{estimate_tempo, transients};
+use ai_daw_engine::warp::{passes, played};
+use ai_daw_instruments::sampler::{self, Sample};
 use serde::Serialize;
 
 /// What the audio decoder opens.
@@ -133,6 +136,105 @@ pub fn source_for(path: &str, audio: &DecodedAudio, tempo: f64) -> (AudioSource,
     (source, Some(beats))
 }
 
+/// The material of a sampler.
+pub fn for_sampler(audio: &DecodedAudio) -> Sample {
+    Sample {
+        samples: audio.samples.clone(),
+        channels: audio.channels,
+        sample_rate: audio.sample_rate,
+        hits: transients(audio),
+    }
+}
+
+/// A sampler for the file at `path`: drum loops are spread over the keys hit by hit, anything
+/// else is played at the pitch of the key.
+pub fn sampler_for(path: &str, audio: &DecodedAudio, tempo: f64) -> PluginInstance {
+    let mut instrument = PluginInstance::new(format!("{}{path}", sampler::ID_PREFIX));
+    if matches!(source_for(path, audio, tempo), (source, Some(_)) if source.warp_mode == WarpMode::Beats) {
+        instrument.params.insert("mode".into(), sampler::Mode::Slice as u8 as f32);
+    }
+    instrument
+}
+
+/// Slices when there are more hits than keys.
+const EQUAL_SLICES: usize = 64;
+
+/// Takes an audio clip apart: a sampler with a slice on every key, and the notes that play the
+/// slices at the times they are heard in the clip.
+pub fn sliced(
+    clip: &Clip,
+    source: &AudioSource,
+    audio: &DecodedAudio,
+    tempo: &TempoMap,
+) -> (PluginInstance, Vec<Note>) {
+    let total = audio.frames() as u64;
+    let (offset, end) = played(source, total);
+    // Repetitions may reach further back than the clip itself.
+    let start = source.loop_frame.filter(|_| source.repeat).unwrap_or(offset).min(offset);
+    let range = if source.reverse { (total - end, total - start) } else { (start, end) };
+    let part = |frame: u64| (frame as f64 / total.max(1) as f64) as f32;
+    let (from, to) = (part(range.0), part(range.1));
+
+    let sample = for_sampler(audio);
+    let hits = sample.hits.iter().filter(|hit| (range.0..range.1).contains(*hit)).count();
+    let keys = 128 - sampler::FIRST_SLICE_KEY as usize;
+    let parts = if hits < keys { 0 } else { EQUAL_SLICES };
+    let slices = sampler::slices(&sample, from, to, parts);
+
+    let mut notes = Vec::new();
+    let until = clip.start + clip.length;
+    for pass in passes(source, (end, audio.sample_rate), (clip.start, until), tempo) {
+        for (key, (from, to)) in (sampler::FIRST_SLICE_KEY..).zip(&slices) {
+            let frame = if source.reverse { total - to } else { *from };
+            let beat = pass.timing.beat_at(frame as f64);
+            // Bounds are fractions of the file, so the first slice can be a frame early.
+            if beat > pass.from - 1e-3 && beat < pass.to - 1e-3 {
+                notes.push(Note {
+                    id: 0,
+                    pitch: key,
+                    start: (beat - clip.start).max(0.0),
+                    duration: 0.0,
+                    velocity: 127,
+                    volume: Note::MAX_VOLUME,
+                    offset: 0.0,
+                    legato: false,
+                    channel: None,
+                    pressure: None,
+                    expr: Default::default(),
+                    lyric: None,
+                });
+            }
+        }
+    }
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let ends: Vec<f64> = notes.iter().skip(1).map(|note| note.start).chain([clip.length]).collect();
+    for (note, end) in notes.iter_mut().zip(ends) {
+        note.duration = end - note.start;
+    }
+
+    let pitch = if source.warp_mode == WarpMode::RePitch {
+        // Pitch follows from the speed alone.
+        let speed = source.warp_bpm.map_or(1.0, |bpm| tempo.tempo_at(clip.start) / bpm);
+        12.0 * (speed * AudioSource::normalize_rate(source.rate)).log2()
+    } else {
+        AudioSource::normalize_pitch(source.pitch_semitones)
+    };
+    let mut instrument = PluginInstance::new(format!("{}{}", sampler::ID_PREFIX, source.path));
+    instrument.params = [
+        ("mode", sampler::Mode::Slice as u8 as f32),
+        ("slices", parts as f32),
+        ("start", from),
+        ("end", to),
+        ("reverse", source.reverse as u8 as f32),
+        ("transpose", pitch.round() as f32),
+        ("detune", ((pitch - pitch.round()) * 100.0) as f32),
+        ("gain", source.gain_db as f32),
+    ]
+    .map(|(id, value)| (id.to_string(), value))
+    .into();
+    (instrument, notes)
+}
+
 fn file_name(path: &str) -> String {
     let name = Path::new(path).file_stem().unwrap_or_default();
     name.to_string_lossy().to_lowercase()
@@ -192,6 +294,8 @@ fn named_tempo(name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use ai_daw_engine::model::ClipId;
+
     use super::*;
 
     #[test]
@@ -246,5 +350,60 @@ mod tests {
         ] {
             assert_eq!(named_tempo(name), tempo, "{name}");
         }
+    }
+
+    /// Two seconds at 48 kHz with a click every half second, each louder than the last.
+    fn clicks() -> DecodedAudio {
+        let click = |i: usize| {
+            let decay = (-((i % 24_000) as f32) / 500.0).exp();
+            (i as f32 * 0.4).sin() * decay * (0.4 + 0.2 * (i / 24_000) as f32)
+        };
+        DecodedAudio { samples: (0..96_000).map(click).collect(), channels: 1, sample_rate: 48_000.0 }
+    }
+
+    fn take_apart(source: AudioSource, length: f64) -> (PluginInstance, Vec<(u8, f64, f64)>) {
+        let clip = Clip { id: ClipId(1), start: 8.0, length, notes: vec![], audio: None };
+        // One beat is half a second.
+        let tempo = TempoMap::from_transport(&Default::default());
+        let (instrument, notes) = sliced(&clip, &source, &clicks(), &tempo);
+        let round = |beat: f64| (beat * 50.0).round() / 50.0;
+        let notes = notes.iter().map(|n| (n.pitch, round(n.start), round(n.duration))).collect();
+        (instrument, notes)
+    }
+
+    #[test]
+    fn a_clip_becomes_one_key_and_note_per_hit() {
+        let (instrument, notes) = take_apart(AudioSource::default(), 4.0);
+        assert_eq!(notes, [(36, 0.0, 1.0), (37, 1.0, 1.0), (38, 2.0, 1.0), (39, 3.0, 1.0)]);
+        assert_eq!(instrument.params["mode"], 2.0);
+        assert_eq!(instrument.params["transpose"], 0.0);
+    }
+
+    #[test]
+    fn a_trimmed_repeating_clip_plays_its_slices_again() {
+        let source = AudioSource {
+            offset_frames: 48_000,
+            // Material at 60 BPM, so everything is heard twice as fast.
+            warp_bpm: Some(60.0),
+            repeat: true,
+            ..Default::default()
+        };
+        let (instrument, notes) = take_apart(source, 1.5);
+        assert_eq!(notes, [(36, 0.0, 0.5), (37, 0.5, 0.5), (36, 1.0, 0.5)]);
+        assert_eq!(instrument.params["start"], 0.5);
+    }
+
+    #[test]
+    fn a_reversed_clip_plays_its_slices_from_the_last() {
+        let source = AudioSource {
+            reverse: true,
+            rate: 2.0,
+            warp_mode: WarpMode::RePitch,
+            ..Default::default()
+        };
+        let (instrument, notes) = take_apart(source, 2.0);
+        assert_eq!(notes, [(39, 0.0, 0.5), (38, 0.5, 0.5), (37, 1.0, 0.5), (36, 1.5, 0.5)]);
+        assert_eq!(instrument.params["reverse"], 1.0);
+        assert_eq!(instrument.params["transpose"], 12.0);
     }
 }

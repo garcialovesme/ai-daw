@@ -3,12 +3,14 @@
 //! 扫描很慢，所以目录在启动时后台扫描一次、并缓存到磁盘；音频线程按 id 懒加载插件。
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ai_daw_engine::model::Project;
 use ai_daw_engine::registry::{missing_plugin, PluginRegistry, PluginSlot};
 use ai_daw_host_vst3::{CatalogPlugin, HostError};
+use ai_daw_instruments::sampler::{self, Sample, Sampler};
 
 use crate::audio::EditorSlot;
 
@@ -319,6 +321,25 @@ fn build_registry_with(
         });
     }
 
+    for id in referenced_plugin_ids(project) {
+        let Some(path) = id.strip_prefix(sampler::ID_PREFIX).map(str::to_string) else { continue };
+        let plugin_id = id.clone();
+        let warnings = warnings.clone();
+        registry.register(&id, move |track, slot| match load_sampler(&path) {
+            Ok(sampler) => {
+                clear_load_error(track.0, slot, &plugin_id);
+                Box::new(sampler)
+            }
+            Err(err) => {
+                record_load_error(track.0, slot, &plugin_id, err.clone());
+                if let Some(warnings) = &warnings {
+                    warnings.lock().unwrap().push(err);
+                }
+                missing_plugin(&plugin_id)
+            }
+        });
+    }
+
     // 工程引用了、但本机目录里没有的插件 → 静音占位（否则该轨会被静默跳过）。
     let known: HashSet<String> = registry.ids().into_iter().collect();
     for id in referenced_plugin_ids(project) {
@@ -330,6 +351,17 @@ fn build_registry_with(
     registry
 }
 
+/// A sampler playing the file at `path`. Decodes the file unless that has been done before.
+fn load_sampler(path: &str) -> Result<Sampler, String> {
+    let audio = crate::assets::shared().load(path)?;
+    let sample = crate::samples::for_sampler(&audio);
+    Ok(Sampler::new(format!("{}{path}", sampler::ID_PREFIX), sampler_name(path), sample))
+}
+
+fn sampler_name(path: &str) -> String {
+    Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// 就地创建「不需要插件目录」的实例：内置插件与用户导入的 SoundFont。
 ///
 /// 参数表 / 描述符查询走这里——用户音色不在 [`PluginRegistry::with_builtins`] 里，也不在
@@ -339,6 +371,10 @@ pub fn builtin_instance(plugin_id: &str) -> Option<Box<dyn ai_daw_plugin_api::Pl
         PluginRegistry::with_builtins().create(plugin_id, ai_daw_engine::model::TrackId(0), PluginSlot::Instrument)
     {
         return Some(plugin);
+    }
+    if let Some(path) = plugin_id.strip_prefix(sampler::ID_PREFIX) {
+        // Asked for its parameters only, so there is no need to load the file.
+        return Some(Box::new(Sampler::new(plugin_id, sampler_name(path), Sample::empty())));
     }
     let reg = crate::soundfonts::registrations()
         .into_iter()

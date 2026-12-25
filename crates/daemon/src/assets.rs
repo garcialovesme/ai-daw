@@ -7,13 +7,20 @@
 //! **失败也会被缓存**：缺失或损坏的文件记成 `None`，避免每次重建都重试一遍，也避免刷屏。
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use ai_daw_engine::audio::DecodedAudio;
 
 /// 路径 → 素材（`None` = 已知加载失败）。
 pub struct AssetCache {
     map: Mutex<HashMap<String, Option<Arc<DecodedAudio>>>>,
+}
+
+/// The cache of this process. Instruments made from a file load it from here, wherever they are
+/// created.
+pub fn shared() -> &'static Arc<AssetCache> {
+    static SHARED: OnceLock<Arc<AssetCache>> = OnceLock::new();
+    SHARED.get_or_init(|| Arc::new(AssetCache::new()))
 }
 
 impl AssetCache {

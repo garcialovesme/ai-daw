@@ -265,6 +265,14 @@ async function slice(beats: number[]): Promise<void> {
   }
 }
 
+async function toSampler(): Promise<void> {
+  try {
+    await project.clipToSampler(props.track, props.clip.id);
+  } catch (err) {
+    layout.notify(i18n.t("error.clip", { error: String(err) }));
+  }
+}
+
 /** Beats of the timeline on which any of `frames` is heard, repetitions included. */
 function beatsOf(frames: number[]): number[] {
   const { clip } = props;
@@ -286,20 +294,30 @@ function every(step: number): number[] {
 
 function openSlice(e: MouseEvent): void {
   const markers = source.value.markers ?? [];
+  // Clips in the grid cannot be cut: there is no room for the pieces.
+  const disabled = !!props.slot;
   openMenu(e, [
-    { id: "hits", label: i18n.t("clip.sliceHits"), run: () => slice(beatsOf(playedHits())) },
+    { id: "hits", label: i18n.t("clip.sliceHits"), disabled, run: () => slice(beatsOf(playedHits())) },
     {
       id: "markers",
       label: i18n.t("clip.sliceMarkers"),
-      disabled: !warped.value || markers.length === 0,
+      disabled: disabled || !warped.value || markers.length === 0,
       run: () => slice(beatsOf(markers.map((m) => m.frame))),
     },
-    { id: "bar", label: i18n.t("session.oneBar"), divided: true, run: () => slice(every(bar.value)) },
+    {
+      id: "bar",
+      label: i18n.t("session.oneBar"),
+      disabled,
+      divided: true,
+      run: () => slice(every(bar.value)),
+    },
     ...GRIDS.slice(0, 3).map((grid) => ({
       id: gridName(grid),
       label: gridName(grid),
+      disabled,
       run: () => slice(every(grid)),
     })),
+    { id: "sampler", label: i18n.t("clip.toSampler"), divided: true, run: toSampler },
   ]);
 }
 
@@ -426,8 +444,7 @@ function onSampleMenu(e: MouseEvent, frame: number, marker: number | null): void
         </button>
         <button
           class="small wide"
-          :disabled="!!slot || !found"
-          :title="slot ? i18n.t('clip.sliceTimeline') : undefined"
+          :disabled="!found"
           @click="openSlice"
         >
           {{ i18n.t("clip.slice") }}

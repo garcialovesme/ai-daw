@@ -542,6 +542,37 @@ impl Engine {
                 }
                 events
             }
+            Command::AddInstrumentTrack { instrument, content, scene, at } => {
+                let (track, clip) = (self.alloc_track_id(), self.alloc_clip_id());
+                let actor = || actor.clone();
+                let name = content.name.clone();
+                let plugin_id = instrument.plugin_id.clone();
+                let mut events = vec![
+                    Event::TrackAdded { actor: actor(), id: track, name: name.clone(), at: *at },
+                    Event::TrackInstrumentSet { actor: actor(), track, plugin_id },
+                ];
+                let params = instrument.params.iter().filter(|(_, value)| value.is_finite());
+                events.extend(params.map(|(param, value)| Event::ParamChanged {
+                    actor: actor(),
+                    track,
+                    param: param.clone(),
+                    value: *value,
+                }));
+                let start = crate::model::Clip::normalize_start(content.clip.start);
+                let length = crate::model::Clip::normalize_length(content.clip.length);
+                let notes = assign_ids(&[], &content.clip.notes);
+                if let Some(scene) = scene.filter(|scene| *scene < Session::MAX_SCENES) {
+                    let clip = crate::model::Clip { id: clip, start: 0.0, length, notes, audio: None };
+                    let slot = Slot { track, scene, clip, name, looped: content.looped };
+                    events.push(Event::SlotSet { actor: actor(), track, scene, slot: Some(slot) });
+                } else {
+                    events.push(Event::ClipAdded { actor: actor(), track, clip, start, length });
+                    events.extend(
+                        notes.into_iter().map(|note| Event::NoteAdded { actor: actor(), track, clip, note }),
+                    );
+                }
+                events
+            }
             Command::RemoveTrack(track) => {
                 vec![Event::TrackRemoved {
                     actor: actor.clone(),

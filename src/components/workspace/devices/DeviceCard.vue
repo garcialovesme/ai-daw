@@ -7,9 +7,10 @@
 import { computed, ref, watch } from "vue";
 import { ArrowTopRightOnSquareIcon, XMarkIcon } from "@heroicons/vue/24/outline";
 import Md3Knob from "@/components/common/Md3Knob.vue";
-import { canonicalPluginId, mainParams, type ParamSpec } from "@/data/plugins";
+import { canonicalPluginId, mainParams, samplePath, type ParamSpec } from "@/data/plugins";
 import { useI18n } from "@/i18n";
 import { usePluginsStore } from "@/stores/plugins";
+import SamplerView from "./SamplerView.vue";
 
 const props = defineProps<{
   pluginId: string;
@@ -40,6 +41,8 @@ watch(
 
 const all = computed(() => plugins.paramsOf(props.pluginId).filter((p) => !p.isHidden && !p.isBypass));
 const shownParams = computed(() => mainParams(canonicalPluginId(props.pluginId), all.value));
+/** The file a sampler plays; `null` for any other device. */
+const sample = computed(() => samplePath(props.pluginId));
 const title = computed(() => plugins.name(props.pluginId));
 
 /** Values of knobs that are being turned, until the project has caught up. */
@@ -58,9 +61,13 @@ function text(spec: ParamSpec): string {
   return `${value.toFixed(spec.digits ?? 2)}${unit && !unit.startsWith(":") ? " " : ""}${unit}`;
 }
 
-function turn(spec: ParamSpec, value: number): void {
-  drafts.value = { ...drafts.value, [spec.id]: value };
-  emit("live", spec.id, value);
+const current = computed(() =>
+  Object.fromEntries(all.value.map((spec) => [spec.id, valueOf(spec)])),
+);
+
+function turn(param: string, value: number): void {
+  drafts.value = { ...drafts.value, [param]: value };
+  emit("live", param, value);
 }
 </script>
 
@@ -104,22 +111,31 @@ function turn(spec: ParamSpec, value: number): void {
         <XMarkIcon />
       </button>
     </header>
-    <div class="knobs">
-      <Md3Knob
-        v-for="spec in shownParams"
-        :key="spec.id"
-        :model-value="valueOf(spec)"
-        :min="spec.min"
-        :max="spec.max"
-        :step="spec.step"
-        :default="spec.default"
-        :size="34"
-        :label="spec.name"
-        :display="text(spec)"
-        @update:model-value="turn(spec, $event)"
-        @commit="emit('commit', spec.id, $event)"
+    <div class="body">
+      <SamplerView
+        v-if="sample !== null && all.length > 0"
+        :path="sample"
+        :values="current"
+        @live="turn"
+        @commit="(param, value) => emit('commit', param, value)"
       />
-      <p v-if="shownParams.length === 0" class="none">{{ i18n.t("params.empty") }}</p>
+      <div class="knobs">
+        <Md3Knob
+          v-for="spec in shownParams"
+          :key="spec.id"
+          :model-value="valueOf(spec)"
+          :min="spec.min"
+          :max="spec.max"
+          :step="spec.step"
+          :default="spec.default"
+          :size="34"
+          :label="spec.name"
+          :display="text(spec)"
+          @update:model-value="turn(spec.id, $event)"
+          @commit="emit('commit', spec.id, $event)"
+        />
+        <p v-if="shownParams.length === 0" class="none">{{ i18n.t("params.empty") }}</p>
+      </div>
     </div>
     <button v-if="all.length > shownParams.length" class="more" @click="emit('params')">
       {{ i18n.t("devices.allParams", { count: all.length }) }}
@@ -149,9 +165,9 @@ header {
   user-select: none;
 }
 .name {
-  flex: 1;
-  min-width: 0;
-  max-width: 260px;
+  /* The knobs decide how wide the device is, not its name. */
+  flex: 1 1 0;
+  width: 0;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -179,7 +195,7 @@ header {
   background-color: rgb(var(--md-on-surface) / 0.3);
 }
 .off .name,
-.off .knobs {
+.off .body {
   opacity: 0.5;
 }
 .sidechain {
@@ -208,6 +224,11 @@ header {
 .icon svg {
   width: 13px;
   height: 13px;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 .knobs {
   flex: 1;

@@ -8,9 +8,9 @@ use ai_daw_engine::bus::Engine;
 use ai_daw_engine::command::Command;
 use ai_daw_engine::event::{Actor, Event};
 use ai_daw_engine::model::{
-    ArticulationSource, ArticulationSwitch, AudioSource, AutomationPoint, BeatFilter, ClipId,
+    ArticulationSource, ArticulationSwitch, AudioSource, AutomationPoint, BeatFilter, Clip, ClipId,
     ClipPlacement, ClipRef, FitMode, HarmonyBar, Keyframe, MidiEventAt, MpeConfig, MpeZone, Note,
-    NoteEdit, NotePatch, NoteRange, NoteTag, PitchRange, Project, Section, Send, StrumDirection,
+    NoteEdit, NotePatch, NoteRange, NoteTag, PitchRange, Project, Section, Send, SlotContent, StrumDirection,
     TrackId, Transport, VelocityShape,
 };
 use ai_daw_engine::op::OpRecord;
@@ -3803,6 +3803,80 @@ pub(crate) fn slice_clip_as(
         at_frame,
     }));
     Ok(run_daemon(state, actor, commands))
+}
+
+/// Play the file at `path` on the keys of a track.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn load_sampler(
+    state: State<'_, Arc<AppState>>,
+    track: u64,
+    path: String,
+) -> Result<Project, String> {
+    let state = state.inner().clone();
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        let track = TrackId(track);
+        let audio = state.assets.load(&path)?;
+        let tempo = state.engine.lock().unwrap().project().transport.tempo;
+        let instrument = crate::samples::sampler_for(&path, &audio, tempo);
+        let mut commands =
+            vec![Command::SetTrackInstrument { track, plugin_id: instrument.plugin_id }];
+        let params = instrument.params.into_iter();
+        commands.extend(params.map(|(param, value)| Command::SetParam { track, param, value }));
+        Ok(run_daemon(&state, Actor::Human, commands).0)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Turn an audio clip into a new track: a sampler with one slice per key and the notes that play
+/// them. The clip itself stays.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn clip_to_sampler(
+    state: State<'_, Arc<AppState>>,
+    track: u64,
+    clip: u64,
+) -> Result<Project, String> {
+    let state = state.inner().clone();
+    crate::tauri_api::async_runtime::spawn_blocking(move || {
+        clip_to_sampler_as(&state, Actor::Human, TrackId(track), ClipId(clip))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn clip_to_sampler_as(
+    state: &AppState,
+    actor: Actor,
+    track: TrackId,
+    clip: ClipId,
+) -> Result<Project, String> {
+    let project = state.engine.lock().unwrap().project().clone();
+    let index = project.tracks.iter().position(|t| t.id == track).ok_or("轨道不存在")?;
+    let slot = project.session.slot_of_clip(track, clip);
+    let mut content = project.clip(track, clip).ok_or("片段不存在")?.clone();
+    let mut source = content.audio.take().ok_or("片段不是音频")?;
+    let mut transport = project.transport.clone();
+    if slot.is_some() {
+        // The launcher repeats clips as a whole, and runs at the base tempo.
+        source.repeat = false;
+        content.start = 0.0;
+        transport.keyframes.clear();
+    }
+    let audio = state.assets.load(&source.path)?;
+    let tempo = TempoMap::from_transport(&transport);
+    let (instrument, notes) = crate::samples::sliced(&content, &source, &audio, &tempo);
+    let name = std::path::Path::new(&source.path).file_stem().unwrap_or_default().to_string_lossy();
+    let command = Command::AddInstrumentTrack {
+        instrument,
+        content: SlotContent {
+            clip: Clip { notes, ..content },
+            name: name.into_owned(),
+            looped: slot.is_none_or(|slot| slot.looped),
+        },
+        scene: slot.map(|slot| slot.scene),
+        at: Some(index + 1),
+    };
+    Ok(run_daemon(state, actor, vec![command]).0)
 }
 
 /// 片段波形：包络 + 素材采样率。

@@ -759,6 +759,8 @@ pub fn call(app: &AppHandle, cmd: &str, args: Value) -> Option<Result<Value, Rpc
 const ASYNC_CMDS: &[&str] = &[
     "split_clip",
     "slice_clip",
+    "load_sampler",
+    "clip_to_sampler",
     "analyze_sample",
     "open_project",
     "analyze_project",
@@ -801,6 +803,14 @@ async fn run_async(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, Rpc
         let (track, clip) = (take(&args, "track")?, take(&args, "clip")?);
         let state = app.state::<Arc<AppState>>();
         value(crate::commands::slice_clip(state, track, clip, take(&args, "beats")?).await)
+    },
+    "load_sampler" => {
+        let (track, path) = (take(&args, "track")?, take(&args, "path")?);
+        value(crate::commands::load_sampler(app.state::<Arc<AppState>>(), track, path).await)
+    },
+    "clip_to_sampler" => {
+        let (track, clip) = (take(&args, "track")?, take(&args, "clip")?);
+        value(crate::commands::clip_to_sampler(app.state::<Arc<AppState>>(), track, clip).await)
     },
     "analyze_sample" => {
         let state = app.state::<Arc<AppState>>();
@@ -1068,6 +1078,8 @@ pub const NAMES: &[&str] = &[
     "singing_models",
     "singing_render",
     "singing_status",
+    "load_sampler",
+    "clip_to_sampler",
     "slice_clip",
     "svc_cancel",
     "svc_models",

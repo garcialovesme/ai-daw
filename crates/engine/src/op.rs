@@ -71,6 +71,11 @@ fn describe_one(project: &Project, command: &Command) -> (String, Option<String>
             Some(name.clone()),
             vec![num("count", notes.len() as f64)],
         ),
+        Command::AddInstrumentTrack { content, .. } => (
+            "add_note_track",
+            Some(content.name.clone()),
+            vec![num("count", content.clip.notes.len() as f64)],
+        ),
         Command::AddAudioTrack { name, .. } => ("add_audio_track", Some(name.clone()), vec![]),
         Command::RemoveTrack(track) => ("remove_track", track_name(project, *track), vec![]),
         Command::RenameTrack { track, name } => (

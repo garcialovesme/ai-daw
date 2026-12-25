@@ -575,10 +575,48 @@ const SYNTH_FRONT = [
   "sustain", "release", "lfoRate", "lfoPitch", "lfoFilter", "detune", "glide", "gain",
 ];
 
+/** Samplers have this in front of the path of their file (as in `crates/instruments`). */
+export const SAMPLER_PREFIX = "sampler:";
+
+/** The file a sampler plays; `null` for any other plug-in. */
+export function samplePath(pluginId: string): string | null {
+  return pluginId.startsWith(SAMPLER_PREFIX) ? pluginId.slice(SAMPLER_PREFIX.length) : null;
+}
+
+/** Names of the sampler's parameters (id → i18n key). */
+export const SAMPLER_PARAM_LABELS: Record<string, string> = {
+  mode: "sampler.mode",
+  start: "sampler.start",
+  end: "sampler.end",
+  loop: "clip.loop",
+  loopStart: "sampler.loopStart",
+  root: "sampler.root",
+  transpose: "clip.transpose",
+  detune: "clip.detune",
+  attack: "synth.attack",
+  decay: "synth.decay",
+  sustain: "synth.sustain",
+  release: "synth.release",
+  cutoff: "synth.brightness",
+  resonance: "synth.sharpness",
+  velocity: "sampler.velocity",
+  gain: "clip.gain",
+  voices: "sampler.voices",
+  reverse: "clip.reverse",
+  slices: "sampler.slices",
+};
+
+/** Knobs of the sampler; the rest is set on its waveform. */
+const SAMPLER_FRONT = [
+  "transpose", "detune", "cutoff", "resonance", "attack", "decay",
+  "sustain", "release", "gain", "velocity", "root", "voices",
+];
+
 /** The parameters shown as knobs in the device chain, from all of the plug-in's. */
 export function mainParams(pluginId: string, params: ParamSpec[]): ParamSpec[] {
-  if (pluginId !== SYNTH_ID) return params.slice(0, FRONT_KNOBS);
-  return SYNTH_FRONT.flatMap((id) => params.find((p) => p.id === id) ?? []);
+  const front = samplePath(pluginId) !== null ? SAMPLER_FRONT : SYNTH_FRONT;
+  if (front === SYNTH_FRONT && pluginId !== SYNTH_ID) return params.slice(0, FRONT_KNOBS);
+  return front.flatMap((id) => params.find((p) => p.id === id) ?? []);
 }
 
 /**

@@ -18,6 +18,7 @@ use ai_daw_plugin_api::{
 };
 use rustysynth_ext::{SoundFont, Synthesizer, SynthesizerSettings};
 
+pub mod sampler;
 pub mod user;
 
 pub use user::{inspect_bytes, plugin_id, BankPreset};

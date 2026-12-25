@@ -332,6 +332,14 @@ export const useProjectStore = defineStore("project", () => {
   }
 
   /** Cut a clip on each of the beats, as one edit. */
+  function loadSampler(track: number, path: string): Promise<void> {
+    return edit(() => api.loadSampler(track, path));
+  }
+
+  function clipToSampler(track: number, clip: number): Promise<void> {
+    return edit(() => api.clipToSampler(track, clip));
+  }
+
   function sliceClip(track: number, clip: number, beats: number[]): Promise<void> {
     return edit(() => api.sliceClip(track, clip, beats));
   }
@@ -752,6 +760,8 @@ export const useProjectStore = defineStore("project", () => {
     trimClip,
     splitClip,
     sliceClip,
+    loadSampler,
+    clipToSampler,
     applyRecorded,
     addNote,
     setNote,

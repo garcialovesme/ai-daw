@@ -1,8 +1,8 @@
 use crate::model::{
     ArticulationSource, ArticulationSwitch, AudioSource, AutomationPoint, BeatFilter, ClipId,
     ClipPlacement, ClipRef, CueSheetPlan, FitMode, HarmonyBar, LaunchQuantize, MidiEventAt, MpeConfig, Note,
-    NoteEdit, NotePatch, NoteRange, NoteTag, PanLaw, PitchRange, Section, Send, SlotContent, StrumDirection,
-    TrackId, VelocityShape,
+    NoteEdit, NotePatch, NoteRange, NoteTag, PanLaw, PitchRange, PluginInstance, Section, Send, SlotContent,
+    StrumDirection, TrackId, VelocityShape,
 };
 
 /// 命令：期望的状态变更请求。
@@ -41,6 +41,17 @@ pub enum Command {
         length: f64,
         notes: Vec<Note>,
         /// 新轨道插到第几行（`None` = 追加到末尾）。AI 转 MIDI 时插在源轨道下面。
+        at: Option<usize>,
+    },
+    /// Add a track with an instrument set up on it and one clip.
+    ///
+    /// The clip goes to row `scene` of the Session View, or onto the timeline at its own start.
+    AddInstrumentTrack {
+        instrument: PluginInstance,
+        /// Names the track as well.
+        content: SlotContent,
+        scene: Option<usize>,
+        /// Position among the tracks; the end if left out.
         at: Option<usize>,
     },
     /// 新建一条音频轨道，并在其上放一个引用素材的片段（**一次事务** = 一条撤销记录）。

@@ -14,6 +14,8 @@ import {
   BUILTIN_PARAMS,
   BUILTIN_PLUGINS,
   canonicalPluginId,
+  SAMPLER_PARAM_LABELS,
+  samplePath,
   SYNTH_ID,
   SYNTH_PARAM_LABELS,
   SYNTH_VALUE_LABELS,
@@ -135,6 +137,24 @@ function toInfo(p: CatalogPlugin): PluginInfo {
   };
 }
 
+/** Samplers are not in any list: there is one for every audio file. */
+function samplerInfo(pluginId: string): PluginInfo | null {
+  const path = samplePath(pluginId);
+  if (path === null) return null;
+  const { t } = useI18n();
+  return {
+    id: pluginId,
+    name: (path.split(/[\\/]/).pop() ?? path).replace(/\.\w+$/, ""),
+    kind: "instrument",
+    category: t("sampler.title"),
+    builtin: false,
+    loadable: true,
+    tags: [],
+    note: path,
+    hasEditor: false,
+  };
+}
+
 export const usePluginsStore = defineStore("plugins", () => {
   /** 后端扫描到的外部插件。 */
   const scanned = ref<CatalogPlugin[]>([]);
@@ -173,7 +193,7 @@ export const usePluginsStore = defineStore("plugins", () => {
   function info(pluginId: string | undefined | null): PluginInfo | null {
     if (!pluginId) return null;
     const id = canonicalPluginId(pluginId);
-    return all.value.find((p) => p.id === id) ?? null;
+    return all.value.find((p) => p.id === id) ?? samplerInfo(id);
   }
 
   function name(pluginId: string | undefined | null): string {
@@ -191,7 +211,10 @@ export const usePluginsStore = defineStore("plugins", () => {
   function paramsOf(pluginId: string | undefined | null): ParamSpec[] {
     if (!pluginId) return [];
     const id = canonicalPluginId(pluginId);
-    return builtinParams.value[id] ?? params[id] ?? [];
+    const specs = builtinParams.value[id] ?? params[id] ?? [];
+    if (samplePath(id) === null) return specs;
+    const { t } = useI18n();
+    return specs.map((p) => ({ ...p, name: t(SAMPLER_PARAM_LABELS[p.id] ?? p.name) }));
   }
 
   /** 确保某个插件的参数表已加载（外部插件会向后端要一次，并发请求复用同一个 Promise）。 */

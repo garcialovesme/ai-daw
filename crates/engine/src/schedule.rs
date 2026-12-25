@@ -10,7 +10,7 @@ use crate::model::{
 use crate::player::db_to_linear;
 use crate::stretch::Reading;
 use crate::tempo::TempoMap;
-use crate::warp::ClipTiming;
+use crate::warp::{passes, played, Pass};
 
 /// 单颗音符最多展开多少个音高表达事件（约 40 秒 @100 Hz，足够任何真实乐句）。
 const MAX_EXPRESSION_EVENTS: usize = 4096;
@@ -209,9 +209,6 @@ pub(crate) fn tick_clock() -> (TempoMap, f64) {
     (TempoMap::from_transport(&transport), TICKS_PER_BEAT * 2.0)
 }
 
-/// Most repetitions of the material in one clip.
-const MAX_REPEATS: usize = 4_096;
-
 /// Connect a clip to its material. The result is empty if there is nothing to play, and holds one
 /// entry per repetition if the material repeats.
 ///
@@ -226,55 +223,38 @@ fn schedule_audio(
 ) -> Vec<ScheduledAudioClip> {
     let Some(audio) = assets.get(&source.path) else { return Vec::new() };
     let audio = if source.reverse { crate::transients::reversed(&audio) } else { audio };
-    let total = audio.frames() as u64;
-    let offset = source.offset_frames.min(total);
-    // 素材窗口 = 显式长度（切分/裁剪记录下来的）或「到结尾」；都要夹到可用范围。
-    let window = source.frames.unwrap_or(total - offset).min(total - offset);
-    if window == 0 || !(audio.sample_rate > 0.0 && sample_rate > 0.0) {
+    let (offset, last) = played(source, audio.frames() as u64);
+    if last == offset || !(audio.sample_rate > 0.0 && sample_rate > 0.0) {
         return Vec::new();
     }
-    let to = (offset + window) as f64;
-    let again = source.loop_frame.filter(|frame| (*frame as f64) < to).unwrap_or(offset);
-    let again = AudioSource { offset_frames: again, ..source.clone() };
     let transients = match source.warp_mode {
         WarpMode::Beats | WarpMode::Complex => crate::transients::transients(&audio),
         _ => Arc::from([]),
     };
     let fade = |seconds: f64| (seconds * sample_rate).round() as u64;
-
-    let mut clips = Vec::new();
-    let mut at = start;
-    while at < end - 1e-9 && clips.len() < MAX_REPEATS {
-        let pass = if at == start { source } else { &again };
-        let timing = ClipTiming::new(pass, audio.sample_rate, at, tempo);
-        let next = at + timing.length_to(to);
-        let repeats = source.repeat && next > at + 1e-3;
-        let clip_end = if repeats { next.min(end) } else { end };
-        let (start_frame, end_frame) = (place(at), place(clip_end));
-        if end_frame > start_frame {
-            clips.push(ScheduledAudioClip {
-                start_frame,
-                end_frame,
-                reading: Reading {
-                    curve: timing.playback(clip_end, sample_rate),
-                    end: to,
-                    mode: source.warp_mode,
-                    pitch_semitones: AudioSource::normalize_pitch(source.pitch_semitones),
-                    source_ratio: audio.sample_rate / sample_rate,
-                },
-                audio: audio.clone(),
-                transients: transients.clone(),
-                gain: 10f64.powf(source.gain_db / 20.0) as f32,
-                fade_in: if at == start { fade(source.fade_in) } else { 0 },
-                fade_out: if clip_end == end { fade(source.fade_out) } else { 0 },
-            });
-        }
-        if !repeats {
-            break;
-        }
-        at = next;
-    }
-    clips
+    let clip = |Pass { from, to, timing }: Pass| {
+        let (start_frame, end_frame) = (place(from), place(to));
+        (end_frame > start_frame).then(|| ScheduledAudioClip {
+            start_frame,
+            end_frame,
+            reading: Reading {
+                curve: timing.playback(to, sample_rate),
+                end: last as f64,
+                mode: source.warp_mode,
+                pitch_semitones: AudioSource::normalize_pitch(source.pitch_semitones),
+                source_ratio: audio.sample_rate / sample_rate,
+            },
+            audio: audio.clone(),
+            transients: transients.clone(),
+            gain: 10f64.powf(source.gain_db / 20.0) as f32,
+            fade_in: if from == start { fade(source.fade_in) } else { 0 },
+            fade_out: if to == end { fade(source.fade_out) } else { 0 },
+        })
+    };
+    passes(source, (last, audio.sample_rate), (start, end), tempo)
+        .into_iter()
+        .filter_map(clip)
+        .collect()
 }
 
 /// Lay out one Session View clip on its own timeline.

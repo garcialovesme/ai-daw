@@ -1207,6 +1207,18 @@ export function sliceClip(track: number, clip: number, beats: number[]): Promise
   return invoke<Project>("slice_clip", { track, clip, beats });
 }
 
+/** Play an audio file on the keys of a track. */
+export function loadSampler(track: number, path: string): Promise<Project> {
+  if (mockEnabled()) return Promise.resolve(mockApi.setTrackInstrument(track, `sampler:${path}`));
+  return invoke<Project>("load_sampler", { track, path });
+}
+
+/** Turn an audio clip into a new track with a slice of it on every key, and notes to play them. */
+export function clipToSampler(track: number, clip: number): Promise<Project> {
+  if (mockEnabled()) return Promise.reject(new Error("Not available in the preview"));
+  return invoke<Project>("clip_to_sampler", { track, clip });
+}
+
 /** 片段可展开的范围（拍）：方框起点不能早于 `min_start`，末尾不能晚于 `max_end`。 */
 export interface ClipBounds {
   min_start: number;

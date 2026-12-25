@@ -200,7 +200,7 @@ impl AppState {
         let editor_handles: Arc<Mutex<HashMap<(u64, PluginSlot), EditorSlot>>> =
             Arc::new(Mutex::new(HashMap::new()));
         // 素材缓存要先于音频引擎建好：音频线程重建宿主时要靠它把音频片段接上真实 PCM。
-        let assets = Arc::new(AssetCache::new());
+        let assets = Arc::clone(crate::assets::shared());
         let audio = if start_audio {
             AudioEngine::new(
                 engine.project(),
